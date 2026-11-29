@@ -12,8 +12,6 @@ class RelatedDocumentResult(BaseModel):
 
     related_document_version_id: UUID
     connection_reason: ConnectionReason
-    source_excerpt: str | None = None
-    related_excerpt: str | None = None
 
 
 class NotificationCreate(BaseModel):

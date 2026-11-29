@@ -11,6 +11,10 @@ from .document_service import get_owned_document
 HAS_RELATED_DOCUMENTS = "EXISTS (SELECT 1 FROM notification_items i WHERE i.notification_id = n.notification_id)"
 
 
+def _notification_text(file_name: str) -> dict[str, str]:
+    return {"title": "관련 기록을 찾았어요", "message": f"{file_name}와 관련된 기록이 있어요."}
+
+
 def create_notification(db, user_id: int, body: NotificationCreate) -> UUID | None:
     """알림과 항목을 함께 저장한다. 빈 결과나 재전송이면 None을 반환한다."""
     if not body.related_documents:
@@ -28,22 +32,17 @@ def create_notification(db, user_id: int, body: NotificationCreate) -> UUID | No
         if len(versions) != len(version_ids):
             raise HTTPException(404, "문서 버전을 찾을 수 없습니다.")
 
-        document_by_version = {row["document_version_id"]: row["document_id"] for row in versions}
-        owned_documents = {
-            document_id: get_owned_document(db, user_id, document_id)
-            for document_id in set(document_by_version.values())
-        }
+        for document_id in {row["document_id"] for row in versions}:
+            get_owned_document(db, user_id, document_id)
         if body.source_device_id is not None:
             require_owned_device(db, user_id, body.source_device_id)
 
-        source_name = owned_documents[document_by_version[source_version_id]]["file_name"]
         notification = db.execute("""
-            INSERT INTO notifications (user_id, source_document_version_id, source_device_id, title, message)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO notifications (user_id, source_document_version_id, source_device_id)
+            VALUES (%s, %s, %s)
             ON CONFLICT (source_document_version_id) DO NOTHING
             RETURNING notification_id
-            """, (user_id, source_version_id, body.source_device_id, "관련 기록을 찾았어요",
-                  f"{source_name}와 관련된 기록이 있어요.")).fetchone()
+            """, (user_id, source_version_id, body.source_device_id)).fetchone()
         if notification is None:
             return None
 
@@ -51,65 +50,62 @@ def create_notification(db, user_id: int, body: NotificationCreate) -> UUID | No
         with db.cursor() as cursor:
             cursor.executemany("""
                 INSERT INTO notification_items
-                    (notification_id, related_document_version_id, connection_reason, source_excerpt, related_excerpt)
-                VALUES (%s, %s, %s, %s, %s)
+                    (notification_id, related_document_version_id, connection_reason)
+                VALUES (%s, %s, %s)
                 ON CONFLICT (notification_id, related_document_version_id) DO NOTHING
                 """, [
-                (notification_id, item.related_document_version_id, item.connection_reason,
-                 item.source_excerpt, item.related_excerpt)
+                (notification_id, item.related_document_version_id, item.connection_reason)
                 for item in body.related_documents
             ])
         return notification_id
 
 
-def list_notifications(db, user_id: int, limit: int, offset: int, unread_only: bool,
-                       device_id: UUID | None) -> dict:
-    if device_id is not None:
-        require_owned_device(db, user_id, device_id)
-
+def list_notifications(db, user_id: int, limit: int, offset: int, unread_only: bool) -> dict:
     # 목록과 집계를 한 쿼리에서 읽어 그 사이의 저장·읽음 변경으로 숫자가 어긋나지 않게 한다.
     rows = db.execute(f"""
         WITH visible AS (
-            SELECT n.notification_id, n.title, n.message, n.source_device_id, n.created_at, n.read_at
+            SELECT n.notification_id, n.source_document_version_id, n.source_device_id, n.created_at, n.is_read
             FROM notifications n
-            WHERE n.user_id = %s AND (%s::uuid IS NULL OR n.source_device_id = %s)
-              AND {HAS_RELATED_DOCUMENTS}
+            WHERE n.user_id = %s AND {HAS_RELATED_DOCUMENTS}
         ), counts AS (
-            SELECT COUNT(*) AS total_count, COUNT(*) FILTER (WHERE read_at IS NULL) AS unread_count
+            SELECT COUNT(*) AS total_count, COUNT(*) FILTER (WHERE NOT is_read) AS unread_count
             FROM visible
         ), page AS (
-            SELECT * FROM visible WHERE NOT %s OR read_at IS NULL
+            SELECT * FROM visible WHERE NOT %s OR NOT is_read
             ORDER BY created_at DESC, notification_id DESC
             LIMIT %s OFFSET %s
         )
-        SELECT counts.total_count, counts.unread_count, page.*,
+        SELECT counts.total_count, counts.unread_count,
+            page.notification_id, page.source_device_id, page.created_at, page.is_read, d.file_name,
             (SELECT COUNT(*) FROM notification_items i
              WHERE i.notification_id = page.notification_id) AS related_document_count
         FROM counts LEFT JOIN page ON TRUE
+        LEFT JOIN document_versions v ON v.document_version_id = page.source_document_version_id
+        LEFT JOIN documents d ON d.document_id = v.document_id
         ORDER BY page.created_at DESC, page.notification_id DESC
-        """, (user_id, device_id, device_id, unread_only, limit, offset)).fetchall()
+        """, (user_id, unread_only, limit, offset)).fetchall()
 
     return {
-        "notifications": [row for row in rows if row["notification_id"] is not None],
+        "notifications": [
+            {**row, **_notification_text(row["file_name"])}
+            for row in rows if row["notification_id"] is not None
+        ],
         "total_count": rows[0]["total_count"],
         "unread_count": rows[0]["unread_count"],
-        "limit": limit,
-        "offset": offset,
     }
 
 
 def get_notification(db, user_id: int, notification_id: UUID) -> dict:
     rows = db.execute("""
-        SELECT n.notification_id, n.title, n.message, n.source_device_id, n.created_at, n.read_at,
+        SELECT n.notification_id, n.source_device_id, n.created_at, n.is_read,
             jsonb_build_object(
-                'document_id', source_document.document_id, 'document_version_id', source_version.document_version_id,
+                'document_id', source_document.document_id,
                 'file_name', source_document.file_name, 'version', source_version.version_no
             ) AS source_document,
             jsonb_build_object(
-                'document_id', related_document.document_id, 'document_version_id', related_version.document_version_id,
+                'document_id', related_document.document_id,
                 'file_name', related_document.file_name, 'version', related_version.version_no,
-                'connection_reason', item.connection_reason, 'source_excerpt', item.source_excerpt,
-                'related_excerpt', item.related_excerpt
+                'connection_reason', item.connection_reason
             ) AS related_document
         FROM notifications n
         JOIN document_versions source_version ON source_version.document_version_id = n.source_document_version_id
@@ -124,16 +120,16 @@ def get_notification(db, user_id: int, notification_id: UUID) -> dict:
         raise HTTPException(404, "알림을 찾을 수 없습니다.")
     notification = rows[0].copy()
     notification.pop("related_document")
+    notification.update(_notification_text(notification["source_document"]["file_name"]))
     notification["related_documents"] = [row["related_document"] for row in rows]
     return notification
 
 
 def mark_notification_read(db, user_id: int, notification_id: UUID) -> dict:
-    # 한 UPDATE 안에서 기존 값을 보존해 동시에 요청해도 최초 읽음 시각이 유지된다.
     notification = db.execute(f"""
-        UPDATE notifications n SET read_at = COALESCE(n.read_at, clock_timestamp())
+        UPDATE notifications n SET is_read = TRUE
         WHERE n.user_id = %s AND n.notification_id = %s AND {HAS_RELATED_DOCUMENTS}
-        RETURNING n.notification_id, n.read_at
+        RETURNING n.notification_id, n.is_read
         """, (user_id, notification_id)).fetchone()
     if notification is None:
         raise HTTPException(404, "알림을 찾을 수 없습니다.")

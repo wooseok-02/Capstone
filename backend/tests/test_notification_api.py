@@ -45,6 +45,7 @@ class NotificationApiTest(NotificationDatabaseFixture):
     def _list(self, **params):
         response = self.client.get(NOTIFICATIONS, headers=self.headers, params=params)
         self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
         return response.json()
 
     def test_lists_only_current_users_notifications_and_counts(self):
@@ -59,37 +60,58 @@ class NotificationApiTest(NotificationDatabaseFixture):
         ))
 
         data = self._list()
+        self.assertEqual(set(data), {"notifications", "total_count", "unread_count"})
         self.assertEqual((data["total_count"], data["unread_count"]), (1, 1))
         [item] = data["notifications"]
+        self.assertEqual(set(item), {
+            "notification_id", "title", "message", "source_device_id", "created_at", "is_read", "related_document_count",
+        })
         self.assertEqual(item["notification_id"], str(own_id))
         self.assertEqual(item["related_document_count"], 1)
         self.assertFalse(item["is_read"])
         self.assertIsNone(item["source_device_id"])
 
+    def test_list_and_detail_generate_copy_from_the_current_source_document_name(self):
+        notification_id = self._save()
+        self.db.execute("""
+            UPDATE documents SET file_name = %s
+            WHERE document_id = (SELECT document_id FROM document_versions WHERE document_version_id = %s)
+            """, ("이름을 바꾼 기록.md", self.source_version))
+
+        [summary] = self._list()["notifications"]
+        response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+        for data in (summary, response.json()):
+            self.assertEqual(data["title"], "관련 기록을 찾았어요")
+            self.assertEqual(data["message"], "이름을 바꾼 기록.md와 관련된 기록이 있어요.")
+
     def test_detail_returns_versioned_documents_without_marking_read(self):
         related_version = self._create_version(self.folder_id, "과제 개정판.md", version_no=3)
         notification_id = self._save(related_documents=[RelatedDocumentResult(
             related_document_version_id=related_version, connection_reason="같은 주제를 설명해요.",
-            source_excerpt="기준 구절", related_excerpt="관련 구절",
         )])
         response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
+        self.assertEqual(set(data), {
+            "notification_id", "title", "message", "source_device_id", "created_at", "is_read",
+            "source_document", "related_documents",
+        })
+        self.assertEqual(set(data["source_document"]), {"document_id", "file_name", "version"})
         self.assertEqual(data["source_document"]["file_name"], "운영체제 정리.md")
-        self.assertEqual(data["source_document"]["document_version_id"], str(self.source_version))
         self.assertEqual(data["source_document"]["version"], 1)
         [related] = data["related_documents"]
+        self.assertEqual(set(related), {"document_id", "file_name", "version", "connection_reason"})
         related_document_id = self.db.execute(
             "SELECT document_id FROM document_versions WHERE document_version_id = %s", (related_version,),
         ).fetchone()["document_id"]
         self.assertEqual(related["document_id"], str(related_document_id))
-        self.assertEqual(related["document_version_id"], str(related_version))
         self.assertEqual(related["file_name"], "과제 개정판.md")
         self.assertEqual(related["version"], 3)
         self.assertEqual(related["connection_reason"], "같은 주제를 설명해요.")
-        self.assertEqual((related["source_excerpt"], related["related_excerpt"]), ("기준 구절", "관련 구절"))
         self.assertFalse(data["is_read"])
-        self.assertIsNone(self._notifications()[0]["read_at"])
+        self.assertFalse(self._notifications()[0]["is_read"])
 
     def test_blocks_access_without_login_and_other_users_detail_and_read(self):
         notification_id = self._save()
@@ -98,14 +120,11 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual(self.client.get(NOTIFICATIONS).status_code, 401)
         self.assertEqual(self.client.get(path, headers=other_headers).status_code, 404)
         self.assertEqual(self.client.patch(f"{path}/read", headers=other_headers).status_code, 404)
-        self.assertIsNone(self._notifications()[0]["read_at"])
+        self.assertFalse(self._notifications()[0]["is_read"])
 
-    def test_rejects_other_users_device_and_unknown_device(self):
-        other_device = self._create_device(self._create_user())
-        for device_id in (other_device, uuid4()):
-            with self.subTest(device_id=device_id):
-                response = self.client.get(NOTIFICATIONS, headers=self.headers, params={"device_id": str(device_id)})
-                self.assertEqual(response.status_code, 404)
+    def test_openapi_list_query_parameters_do_not_include_device_id(self):
+        parameters = app.openapi()["paths"][NOTIFICATIONS]["get"]["parameters"]
+        self.assertEqual({parameter["name"] for parameter in parameters}, {"limit", "offset", "unread_only"})
 
     def test_read_is_idempotent_and_unread_filter_does_not_change_total(self):
         first_id = self._save()
@@ -117,27 +136,35 @@ class NotificationApiTest(NotificationDatabaseFixture):
         second = self.client.patch(path, headers=self.headers)
         self.assertEqual(first.status_code, 200, first.text)
         self.assertEqual(second.status_code, 200, second.text)
+        self.assertEqual(first.headers["Cache-Control"], "no-store")
         self.assertEqual(first.json(), second.json())
-        self.assertTrue(first.json()["is_read"])
-        self.assertIsNotNone(first.json()["read_at"])
+        self.assertEqual(first.json(), {"notification_id": str(first_id), "is_read": True})
         data = self._list(unread_only=True)
         self.assertEqual((data["total_count"], data["unread_count"]), (2, 1))
         self.assertEqual([item["notification_id"] for item in data["notifications"]], [str(second_id)])
 
-    def test_filters_notifications_and_counts_by_reporting_device(self):
+    def test_lists_and_counts_notifications_from_all_reporting_devices(self):
         first_device = self._create_device(self.user_id)
         second_device = self._create_device(self.user_id)
         first_id = self._save(source_device_id=first_device)
         second_version = self._create_version(self.folder_id, "다른 PC 기록.md")
-        self._save(source_document_version_id=second_version, source_device_id=second_device)
+        second_id = self._save(source_document_version_id=second_version, source_device_id=second_device)
         no_device_version = self._create_version(self.folder_id, "기기를 모르는 기록.md")
-        self._save(source_document_version_id=no_device_version)
+        no_device_id = self._save(source_document_version_id=no_device_version)
+        response = self.client.patch(f"{NOTIFICATIONS}/{second_id}/read", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
 
-        data = self._list(device_id=str(first_device))
-        self.assertEqual((data["total_count"], data["unread_count"]), (1, 1))
-        [item] = data["notifications"]
-        self.assertEqual((item["notification_id"], item["source_device_id"]), (str(first_id), str(first_device)))
-        self.assertEqual(self._list()["total_count"], 3)
+        data = self._list()
+        self.assertEqual((data["total_count"], data["unread_count"]), (3, 2))
+        reporting_devices = {item["notification_id"]: item["source_device_id"] for item in data["notifications"]}
+        self.assertEqual(reporting_devices, {
+            str(first_id): str(first_device), str(second_id): str(second_device), str(no_device_id): None,
+        })
+        unread = self._list(unread_only=True)
+        self.assertEqual((unread["total_count"], unread["unread_count"]), (3, 2))
+        self.assertEqual({item["notification_id"] for item in unread["notifications"]}, {
+            str(first_id), str(no_device_id),
+        })
 
     def test_pagination_uses_created_at_and_id_tiebreaker(self):
         first = self._save()
@@ -165,4 +192,4 @@ class NotificationApiTest(NotificationDatabaseFixture):
         path = f"{NOTIFICATIONS}/{notification_id}"
         self.assertEqual(self.client.get(path, headers=self.headers).status_code, 404)
         self.assertEqual(self.client.patch(f"{path}/read", headers=self.headers).status_code, 404)
-        self.assertIsNone(self._notifications()[0]["read_at"])
+        self.assertFalse(self._notifications()[0]["is_read"])

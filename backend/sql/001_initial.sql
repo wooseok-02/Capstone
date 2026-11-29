@@ -144,10 +144,8 @@ CREATE TABLE IF NOT EXISTS notifications (
     source_document_version_id UUID NOT NULL
         REFERENCES document_versions(document_version_id) ON DELETE CASCADE,
     source_device_id UUID REFERENCES devices(device_id) ON DELETE SET NULL,
-    title TEXT NOT NULL,
-    message TEXT NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    read_at TIMESTAMPTZ,
+    is_read BOOLEAN NOT NULL DEFAULT FALSE,
     UNIQUE (source_document_version_id)
 );
 
@@ -160,8 +158,6 @@ CREATE TABLE IF NOT EXISTS notification_items (
     related_document_version_id UUID NOT NULL
         REFERENCES document_versions(document_version_id) ON DELETE CASCADE,
     connection_reason TEXT NOT NULL,
-    source_excerpt TEXT,
-    related_excerpt TEXT,
     UNIQUE (notification_id, related_document_version_id)
 );
 

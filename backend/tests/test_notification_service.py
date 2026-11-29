@@ -5,6 +5,7 @@ from uuid import uuid4
 import psycopg
 from fastapi import HTTPException
 from psycopg.rows import dict_row
+from pydantic import ValidationError
 
 from backend.app.models.notification import NotificationCreate, RelatedDocumentResult
 from backend.app.services.notification_service import create_notification
@@ -53,8 +54,6 @@ class NotificationDatabaseFixture(unittest.TestCase):
             "related_documents": [RelatedDocumentResult(
                 related_document_version_id=self.related_version,
                 connection_reason="두 문서 모두 라운드 로빈을 설명합니다.",
-                source_excerpt="타임 퀀텀",
-                related_excerpt="시간 할당량",
             )],
         }
         return NotificationCreate(**(body | overrides))
@@ -83,14 +82,17 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         self.assertEqual(stored["notification_id"], notification_id)
         self.assertEqual(stored["source_document_version_id"], self.source_version)
         self.assertEqual(stored["source_device_id"], device_id)
-        self.assertIn("운영체제 정리.md", stored["message"])
-        self.assertIsNone(stored["read_at"])
+        self.assertEqual(set(stored), {
+            "notification_id", "user_id", "source_document_version_id", "source_device_id", "created_at", "is_read",
+        })
+        self.assertFalse(stored["is_read"])
         self.assertIsNotNone(stored["created_at"])
         items = {row["related_document_version_id"]: row for row in self._items(notification_id)}
         self.assertEqual(set(items), {self.related_version, another_version})
         self.assertEqual(items[self.related_version]["connection_reason"], first_item.connection_reason)
-        self.assertEqual(items[self.related_version]["source_excerpt"], first_item.source_excerpt)
-        self.assertEqual(items[self.related_version]["related_excerpt"], first_item.related_excerpt)
+        self.assertEqual(set(items[self.related_version]), {
+            "notification_item_id", "notification_id", "related_document_version_id", "connection_reason",
+        })
 
     def test_does_not_save_empty_results(self):
         self.assertIsNone(create_notification(self.db, self.user_id, self._sample_result(related_documents=[])))
@@ -100,13 +102,13 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         first_item = self._sample_result().related_documents[0]
         body = self._sample_result(related_documents=[first_item, first_item])
         notification_id = create_notification(self.db, self.user_id, body)
-        self.db.execute("UPDATE notifications SET read_at = CURRENT_TIMESTAMP WHERE notification_id = %s",
+        self.db.execute("UPDATE notifications SET is_read = TRUE WHERE notification_id = %s",
                         (notification_id,))
 
         self.assertIsNone(create_notification(self.db, self.user_id, body))
         [stored] = self._notifications()
         self.assertEqual(stored["notification_id"], notification_id)
-        self.assertIsNotNone(stored["read_at"])
+        self.assertTrue(stored["is_read"])
         self.assertIsNone(stored["source_device_id"])
         self.assertEqual(len(self._items(notification_id)), 1)
 
@@ -176,3 +178,21 @@ class NotificationServiceTest(NotificationDatabaseFixture):
             """, (self.source_version,))
         self.assertEqual(self._notifications(), [])
         self.assertEqual(self._items(notification_id), [])
+
+
+class NotificationModelTest(unittest.TestCase):
+    def test_requires_valid_version_ids_and_a_non_blank_connection_reason(self):
+        for values in (
+            {"related_document_version_id": "invalid", "connection_reason": "연결 이유"},
+            {"related_document_version_id": uuid4(), "connection_reason": "  "},
+            {"related_document_version_id": uuid4()},
+        ):
+            with self.subTest(values=values), self.assertRaises(ValidationError):
+                RelatedDocumentResult(**values)
+        for values in (
+            {"source_document_version_id": "invalid", "related_documents": []},
+            {"source_document_version_id": uuid4(), "source_device_id": "invalid", "related_documents": []},
+            {"source_document_version_id": uuid4()},
+        ):
+            with self.subTest(values=values), self.assertRaises(ValidationError):
+                NotificationCreate(**values)
