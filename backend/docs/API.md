@@ -1,15 +1,15 @@
 # Knowledge Pet API 명세서
 
-기기 등록, 폴더 지정, 문서 업로드·검색·다운로드, 알림 API의 명세입니다. 소셜 로그인 API는 [백엔드 README](../README.md)를 참고하세요.
+로그인, 기기 등록, 폴더 지정, 문서 업로드·검색·다운로드, 알림 API의 명세입니다. 소셜 로그인 제공자 설정은 [백엔드 README](../README.md#소셜-로그인-설정)를 참고하세요.
 
 ## 공통 규칙
 
 | 항목 | 내용 |
 | --- | --- |
 | 로컬 Base URL | `http://localhost:8000` |
-| 인증 | 모든 API에 `Authorization: Bearer <access_token>` 필요 |
-| 형식 | 요청과 응답 본문은 `application/json` |
-| ID | `device_id`, `folder_id`, `scan_id`, `document_id`, `chunk_id`, `notification_id`는 UUID |
+| 인증 | `/me`와 `/api/v1/*`에 `Authorization: Bearer <access_token>` 필요. `/auth/*`는 필요 없음 |
+| 형식 | 요청과 응답 본문은 `application/json`. `/auth/*`의 `302` 응답은 본문 없음 |
+| ID | `device_id`, `folder_id`, `scan_id`, `document_id`, `document_version_id`, `chunk_id`, `notification_id`는 UUID. `user_id`는 정수(BIGINT) |
 | 시각 | ISO 8601 형식이며 시간대를 포함 |
 | 캐시 | 응답에 `Cache-Control: no-store` 포함 |
 
@@ -19,13 +19,14 @@
 
 | 상태 | 의미 |
 | --- | --- |
-| `401` | Access Token이 없거나, 유효하지 않거나, 세션이 종료됨 |
-| `404` | 대상이 없거나 **다른 계정의 소유**임 |
-| `409` | 같은 기기에 이미 등록된 폴더, 업로드가 확인되지 않은 버전 다운로드 |
+| `400` | 로그인 시작 값이 일부만 있음, 소셜 로그인 요청 만료·불일치·취소 |
+| `401` | Access Token이 없거나, 유효하지 않거나, 세션이 종료됨. 로그인 코드·Refresh Token이 유효하지 않음. 소셜 인증을 확인할 수 없음 |
+| `404` | 대상이 없거나 **다른 계정의 소유**임, 지원하지 않는 소셜 로그인 제공자 |
+| `409` | 같은 기기에 이미 등록된 폴더, 업로드가 확인되지 않은 버전 다운로드, 로그인 중 계정 상태 변경 |
 | `413` | 업로드 크기 제한 초과 |
 | `422` | 요청 형식 또는 경로 검증 실패, 제외된 폴더의 파일 등록 |
-| `502` | R2 또는 AI 서버 응답 실패 |
-| `503` | R2 또는 AI 서버 설정이 비어 있음 |
+| `502` | R2, AI 서버 또는 소셜 로그인 서버 응답 실패 |
+| `503` | R2 또는 AI 서버 설정이 비어 있음, 소셜 로그인 설정이 없거나 잘못됨 |
 
 다른 계정의 기기·폴더·문서·알림은 존재 여부가 드러나지 않도록 `403` 대신 `404`로 응답합니다. 검색은 내 문서만 대상으로 하므로 다른 계정의 문서는 결과에 나오지 않습니다.
 
@@ -37,9 +38,12 @@
 
 | 기능 | 메서드 | 경로 | 성공 |
 | --- | --- | --- | --- |
-| 알림 목록 조회 | `GET` | `/api/v1/notifications` | `200` |
-| 알림 상세 조회 | `GET` | `/api/v1/notifications/{notification_id}` | `200` |
-| 알림 읽음 처리 | `PATCH` | `/api/v1/notifications/{notification_id}/read` | `200` |
+| 소셜 로그인 시작 | `GET` | `/auth/{provider}/start` | `302` |
+| 소셜 인증 결과 확인 | `GET` | `/auth/{provider}/callback` | `200`(브라우저), `302`(Electron) |
+| Electron 로그인 코드 교환 | `POST` | `/auth/exchange` | `200` |
+| 로그인 토큰 갱신 | `POST` | `/auth/refresh` | `200` |
+| 현재 세션 로그아웃 | `POST` | `/auth/logout` | `204` |
+| 내 회원 정보 조회 | `GET` | `/me` | `200` |
 | 기기 등록 | `POST` | `/api/v1/devices` | `201` |
 | 폴더 등록 | `POST` | `/api/v1/folders` | `201` |
 | 폴더 목록 조회 | `GET` | `/api/v1/folders` | `200` |
@@ -58,6 +62,163 @@
 | 기기별 문서 경로 갱신 | `PUT` | `/api/v1/documents/{document_id}/locations/{device_id}` | `200` |
 | 다운로드 URL | `POST` | `/api/v1/documents/{document_id}/download-url` | `200` |
 | 원본 다운로드 | `GET` | 응답의 `download_url` (R2 직접) | `200` |
+| 문서 삭제 | `DELETE` | `/api/v1/documents/{document_id}` | `204` |
+| 알림 목록 조회 | `GET` | `/api/v1/notifications` | `200` |
+| 알림 상세 조회 | `GET` | `/api/v1/notifications/{notification_id}` | `200` |
+| 알림 읽음 처리 | `PATCH` | `/api/v1/notifications/{notification_id}/read` | `200` |
+
+## 로그인
+
+### 로그인 흐름
+
+```txt
+GET /auth/{provider}/start ─→ 소셜 로그인 ─→ GET /auth/{provider}/callback
+  ├ Electron: 302로 앱에 일회용 코드 전달 ─→ POST /auth/exchange ─→ 토큰 발급
+  └ 브라우저: 화면에 토큰 JSON 표시 (테스트용)
+```
+
+| 항목 | 값 |
+| --- | --- |
+| 제공자 (`provider`) | `google`, `naver`, `kakao` |
+| 소셜 인증을 마쳐야 하는 시간 | 로그인 시작 후 10분 |
+| Electron 일회용 코드 | 2분, 한 번만 사용 가능 |
+| Access Token | 15분 (`expires_in`: 900) |
+| 로그인 세션 | 최초 로그인부터 최대 14일. 토큰을 갱신해도 늘어나지 않음 |
+
+로그인과 회원가입은 구분하지 않습니다. 처음 로그인한 소셜 계정은 자동으로 가입됩니다. 앱에서 구현하는 순서는 [Electron 앱 연결](../README.md#electron-앱-연결)을 참고하세요.
+
+### 소셜 로그인 시작
+
+`GET /auth/{provider}/start`
+
+기본 브라우저에서 엽니다. `fetch`로 호출하는 JSON API가 아닙니다. Electron에서 시작할 때는 쿼리 두 개를 **함께** 보냅니다.
+
+| 쿼리 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `desktop_port` | integer | Electron만 | 앱이 `127.0.0.1`에 열어 둔 포트, 1~65535 |
+| `desktop_challenge` | string | Electron만 | 검증값을 SHA-256으로 해시한 뒤 끝의 `=` 없이 Base64URL로 인코딩한 43자 |
+
+응답 `302`, 본문 없음
+
+- `Location`: 선택한 제공자의 로그인 화면 주소
+- `Set-Cookie`: `oauth_flow` (10분, HttpOnly)
+- **오류:** 쿼리를 하나만 보냄 `400`, 지원하지 않는 제공자 `404`, 쿼리 형식 오류 `422`, 제공자 설정 없음 `503`.
+
+### 소셜 인증 결과 확인
+
+`GET /auth/{provider}/callback`
+
+소셜 인증을 마친 브라우저가 돌아오는 주소입니다. 앱이 직접 호출하지 않습니다.
+
+| 값 | 위치 | 설명 |
+| --- | --- | --- |
+| `code` | 쿼리 | 소셜 제공자의 인증 코드 |
+| `state` | 쿼리 | 시작한 로그인 요청을 확인하는 값 |
+| `error` | 쿼리 | 인증 취소 또는 실패 시 전달될 수 있는 값 |
+| `oauth_flow` | 쿠키 | 브라우저가 자동으로 전송 |
+
+**브라우저에서 시작한 경우** 응답 `200`
+
+```json
+{
+  "access_token": "ACCESS_TOKEN",
+  "refresh_token": "REFRESH_TOKEN",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+**Electron에서 시작한 경우** 응답 `302`, 본문 없음. 성공하면 `code`, 취소하면 `error=access_denied`, 실패하면 `error=login_failed`를 전달합니다.
+
+```txt
+Location: http://127.0.0.1:51004/oauth/callback?code=ONE_TIME_CODE
+```
+
+- `oauth_flow`가 없거나 만료됐거나 `state`가 다르면 시작 방식과 관계없이 `400`입니다.
+- 브라우저에서 시작했을 때 취소·실패는 `400`, 소셜 인증 확인 실패는 `401`, 소셜 로그인 서버 연결 실패는 `502`입니다.
+
+### Electron 로그인 코드 교환
+
+`POST /auth/exchange`
+
+앱이 받은 일회용 코드를 로그인 토큰으로 교환합니다.
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `code` | string | O | 앱으로 전달된 일회용 코드 |
+| `code_verifier` | string | O | 로그인 시작 때 만들어 보관한 원래 검증값. 43~128자, 영문·숫자·`-`·`.`·`_`·`~` |
+
+```json
+{ "code": "ONE_TIME_CODE", "code_verifier": "ORIGINAL_VERIFIER" }
+```
+
+응답 `200`
+
+```json
+{
+  "access_token": "ACCESS_TOKEN",
+  "refresh_token": "REFRESH_TOKEN",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+코드가 만료됐거나 이미 사용됐거나 검증값이 맞지 않으면 `401`입니다.
+
+### 로그인 토큰 갱신
+
+`POST /auth/refresh`
+
+앱을 다시 켰거나 Access Token이 만료됐을 때 호출합니다. 성공하면 **두 토큰 모두** 새 값으로 바꿔 저장합니다.
+
+```json
+{ "refresh_token": "REFRESH_TOKEN" }
+```
+
+응답 `200`
+
+```json
+{
+  "access_token": "NEW_ACCESS_TOKEN",
+  "refresh_token": "NEW_REFRESH_TOKEN",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+- 만료·종료됐거나 유효하지 않은 Refresh Token이면 `401`입니다.
+- 이미 교체된 Refresh Token을 다시 보내면 `401`이고 **그 세션이 종료**됩니다. 갱신 요청은 한 번에 하나씩 보냅니다.
+
+### 현재 세션 로그아웃
+
+`POST /auth/logout`
+
+보낸 Refresh Token의 세션만 종료합니다. 같은 계정으로 로그인한 다른 기기는 계속 사용할 수 있습니다.
+
+```json
+{ "refresh_token": "REFRESH_TOKEN" }
+```
+
+응답 `204`, 본문 없음. 이미 종료됐거나 유효하지 않은 토큰이어도 `204`입니다. 종료된 세션의 Access Token은 만료 전이라도 `401`로 거부됩니다.
+
+### 내 회원 정보 조회
+
+`GET /me`
+
+`Authorization: Bearer <access_token>`이 필요합니다. 다시 로그인한 뒤 같은 회원인지는 `id`로 확인합니다.
+
+응답 `200`
+
+```json
+{
+  "id": 42,
+  "provider": "NAVER",
+  "nickname": "지식펫",
+  "created_at": "2026-11-22T10:00:00+09:00"
+}
+```
+
+`provider`는 `GOOGLE`, `NAVER`, `KAKAO` 중 하나입니다. `nickname`은 제공자에게서 받지 못하면 `null`입니다.
 
 ## 기기
 
@@ -244,7 +405,7 @@ Electron은 파일 경로가 제외 경로와 같거나 `제외 경로/`로 시�
 
 `GET /api/v1/folders/{folder_id}/documents?limit=100&offset=0`
 
-폴더의 문서를 경로의 문자 코드 순으로 반환합니다. `limit`은 1~500(기본 100), `offset`은 0 이상입니다. `status`는 최신 버전의 상태입니다.
+폴더의 문서를 경로의 문자 코드 순으로 반환합니다. `limit`은 1~500(기본 100), `offset`은 0 이상입니다. `status`와 `error_code`는 최신 버전의 값입니다. `error_code`는 실패(`upload_failed`, `processing_failed`)일 때만 값이 있고 나머지는 `null`입니다. 저장 결과 화면의 실패 목록에 씁니다.
 
 응답 `200`
 
@@ -259,6 +420,7 @@ Electron은 파일 경로가 제외 경로와 같거나 `제외 경로/`로 시�
       "file_name": "프로세스.md",
       "latest_version": 1,
       "status": "ready",
+      "error_code": null,
       "created_at": "2026-11-24T06:00:00Z"
     }
   ]
@@ -373,6 +535,7 @@ R2 업로드·다운로드 URL은 응답으로만 주고 DB나 로그에 남기�
   "file_name": "프로세스.md",
   "latest_version": 1,
   "status": "ready",
+  "error_code": null,
   "created_at": "2026-11-24T06:00:00Z",
   "versions": [
     {
@@ -485,6 +648,122 @@ R2 업로드·다운로드 URL은 응답으로만 주고 DB나 로그에 남기�
 
 Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 경로를 갱신합니다.
 
+### 문서 삭제
+
+`DELETE /api/v1/documents/{document_id}`
+
+문서와 모든 버전, 청크, 기기별 문서 경로를 DB에서 지우고 R2 원본도 지운 뒤 `204`를 반환합니다. 본문은 없습니다. 되돌릴 수 없습니다.
+
+로컬 파일의 삭제·이동·이름 변경은 모두 **다른 문서**로 봅니다(팀 결정, 2026-11-25).
+
+| 로컬 변화 | Electron 처리 |
+| --- | --- |
+| 삭제 | 기존 `document_id`로 `DELETE` |
+| 이동·이름 변경 | 기존 `document_id`로 `DELETE` → 새 경로로 `POST /documents`부터 다시 업로드 (새 `document_id`, `version` 1) |
+
+- 기존 `document_id`는 `GET /folders/{folder_id}/documents`의 `relative_path`로 찾을 수 있습니다.
+- R2는 `{user_id}/{document_id}/` 아래 객체를 모두 지웁니다. 재업로드 중 남은 객체도 함께 정리됩니다.
+- R2 삭제가 실패하면 `502`이고 DB는 그대로입니다. 같은 요청을 다시 보내면 남은 객체부터 이어서 지웁니다.
+- 다른 계정의 문서나 이미 지운 문서는 `404`입니다.
+- 이 문서가 기준인 알림은 함께 삭제되고, 관련 문서로 포함된 알림에서는 해당 항목만 삭제됩니다. 관련 항목이 하나도 남지 않은 알림은 조회되지 않습니다.
+- 분석 중(`processing`)인 문서를 지우면 AI 결과는 저장되지 않고 버려집니다.
+- 삭제 후에도 이전에 발급된 `upload_url`(최대 30분)로 올리면 R2에 객체가 남을 수 있습니다. 삭제한 문서의 URL은 더 쓰지 않아야 합니다.
+
+## 알림
+
+기준 문서와 관련된 문서를 찾았을 때의 알림을 조회합니다.
+
+- **현재 상태:** 조회·읽음 API와 저장 서비스는 구현되어 있지만, AI 결과를 받아 알림을 만드는 부분은 아직 연결되지 않았습니다. 문서를 업로드해도 알림이 자동으로 생기지 않으며, 알림 생성용 HTTP API는 없습니다.
+- **조회 범위:** 어느 기기에서 요청해도 내 계정의 전체 알림을 조회합니다. `source_device_id`는 문서 변경을 보고한 기기이며 조회 조건이 아닙니다.
+- **중복 방지:** 기준 문서 버전 하나에 알림은 하나입니다. 같은 알림 안에서 관련 문서 버전도 중복되지 않습니다.
+- **숨김 조건:** 관련 문서 항목이 하나도 없는 알림은 목록과 개수에서 빠지고, 상세 조회와 읽음 처리는 `404`입니다.
+- `title`과 `message`는 DB에 저장하지 않고 조회할 때 기준 문서의 현재 파일 이름으로 만듭니다.
+
+### 알림 목록 조회
+
+`GET /api/v1/notifications?limit=20&offset=0&unread_only=true`
+
+생성 시각의 최신순이며, 시각이 같으면 `notification_id` 내림차순입니다.
+
+| 쿼리 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `limit` | integer | | 한 번에 조회할 알림 수. 1~100, 기본 20 |
+| `offset` | integer | | 정렬된 목록에서 건너뛸 알림 수. 0 이상, 기본 0 |
+| `unread_only` | boolean | | `true`면 읽지 않은 알림만 반환, 기본 `false` |
+
+응답 `200`
+
+```json
+{
+  "notifications": [
+    {
+      "notification_id": "4c8a1e2b-6d3f-4a7c-9b5e-0f1d2c3b4a59",
+      "is_read": false,
+      "title": "관련 기록을 찾았어요",
+      "message": "프로세스.md와 관련된 기록이 있어요.",
+      "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+      "created_at": "2026-11-29T06:00:00Z",
+      "related_document_count": 1
+    }
+  ],
+  "total_count": 3,
+  "unread_count": 1
+}
+```
+
+- `total_count`는 읽은 알림을 포함한 전체 수이고, `unread_count`는 안 읽은 알림 수입니다. 둘 다 관련 문서가 남아 있는 계정 전체 알림에서 `unread_only`와 페이지 범위를 적용하기 **전**에 계산합니다. 위 예시는 전체 3개 중 안 읽은 알림 1개를 조회한 경우입니다.
+- `source_device_id`는 기기를 모르거나 기기가 삭제되면 `null`입니다. 앱은 이 값을 현재 기기의 ID와 비교해 말풍선을 표시할 기기를 판단합니다. `is_read`는 사용자가 알림을 읽었는지 나타냅니다.
+- `related_document_count`는 알림에 남아 있는 관련 문서 항목 수입니다.
+
+### 알림 상세 조회
+
+`GET /api/v1/notifications/{notification_id}`
+
+목록에서 받은 `notification_id`(UUID)를 경로에 넣습니다. 기준 문서와 관련 문서, 각 관련 문서의 연결 이유를 반환합니다. 상세 조회만으로는 읽음 상태가 바뀌지 않습니다.
+
+응답 `200`
+
+```json
+{
+  "notification_id": "4c8a1e2b-6d3f-4a7c-9b5e-0f1d2c3b4a59",
+  "is_read": false,
+  "title": "관련 기록을 찾았어요",
+  "message": "프로세스.md와 관련된 기록이 있어요.",
+  "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+  "created_at": "2026-11-29T06:00:00Z",
+  "source_document": {
+    "document_id": "5d2e8c1a-2b7f-4f3a-9c61-1e0d3a4b5c6d",
+    "file_name": "프로세스.md",
+    "version": 1
+  },
+  "related_documents": [
+    {
+      "document_id": "8e7d6c5b-4a39-4281-9706-5f4e3d2c1b0a",
+      "file_name": "운영체제 과제.md",
+      "version": 3,
+      "connection_reason": "같은 주제를 설명해요."
+    }
+  ]
+}
+```
+
+- 다운로드 URL을 발급할 때는 경로에 `document_id`, 요청 본문에 `version`을 지정합니다. 기기별 문서 경로를 조회할 때는 `document_id`와 현재 PC의 `device_id`를 사용합니다.
+- `version`은 알림을 만들 때 연결한 버전이며 최신 버전이 아닐 수 있습니다.
+- `related_documents`의 순서는 유사도 순이 아닙니다.
+- 알림이 없거나 다른 계정의 소유이거나 관련 문서가 모두 삭제됐으면 `404`입니다. `notification_id`가 UUID 형식이 아니면 `422`입니다.
+
+### 알림 읽음 처리
+
+`PATCH /api/v1/notifications/{notification_id}/read`
+
+사용자가 알림을 확인했을 때 `notification_id`(UUID)를 경로에 넣어 요청합니다. 본문은 없습니다. 이미 읽은 알림에 다시 요청해도 `is_read: true`를 반환합니다. 대상 알림과 UUID 형식에 대한 오류는 상세 조회와 같습니다.
+
+응답 `200`
+
+```json
+{ "notification_id": "4c8a1e2b-6d3f-4a7c-9b5e-0f1d2c3b4a59", "is_read": true }
+```
+
 ## 백엔드 ↔ AI 서버
 
 AI 서버는 백엔드만 호출하며 `Authorization: Bearer <AI_INTERNAL_TOKEN>`으로 인증합니다. 사용자 ID와 로컬 경로는 보내지 않습니다.
@@ -522,98 +801,34 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 { "embedding_model": "<문서와 같은 모델>", "embedding_dim": 384, "embedding": [0.01, -0.03] }
 ```
 
-## 알림
+## DB 테이블
 
-### 알림 목록 조회
+[001_initial.sql](../sql/001_initial.sql) 기준입니다. 전체 컬럼과 제약 조건은 SQL 파일을 따릅니다.
 
-`GET /api/v1/notifications?limit=20&offset=0&unread_only=true`
+| 테이블 | 용도 | 주요 키·제약 |
+| --- | --- | --- |
+| `users` | 회원 | PK `id`(BIGINT), `(provider, provider_user_id)` 중복 불가 |
+| `refresh_token` | 로그인 세션 | PK `id`, `user_id` → `users`, `token_hash` 중복 불가 |
+| `used_refresh_tokens` | 이미 사용한 갱신 토큰 | PK `token_hash`, `session_id` → `refresh_token` |
+| `desktop_login_codes` | Electron 로그인 일회용 코드 | PK `code_hash` |
+| `devices` | 사용자 기기 | PK `device_id`, `user_id` → `users` |
+| `folders` | 등록 폴더 | PK `folder_id`, `user_id` → `users`, `status`는 `registered`/`disconnected` |
+| `folder_locations` | 기기별 폴더 경로 | PK `(folder_id, device_id)`, `(device_id, normalized_path)` 중복 불가 |
+| `folder_exclusions` | 제외 경로 | PK `exclusion_id`, `(folder_id, relative_path)` 중복 불가 |
+| `documents` | 문서 | PK `document_id`, `folder_id` → `folders`, `(folder_id, relative_path)` 중복 불가 |
+| `document_versions` | 문서 버전·처리 상태 | PK `document_version_id`, `(document_id, version_no)`·`object_key` 중복 불가 |
+| `document_locations` | 기기별 문서 경로 | PK `(document_id, device_id)` |
+| `chunks` | 청크 텍스트·벡터 | PK `chunk_id`, `(document_version_id, chunk_index)` 중복 불가, `embedding`은 차원 미고정 `vector` |
+| `notifications` | 알림 | PK `notification_id`, `user_id` → `users`, `source_document_version_id` → `document_versions`(중복 불가), `source_device_id` → `devices` |
+| `notification_items` | 알림별 관련 문서·연결 이유 | PK `notification_item_id`, `notification_id` → `notifications`, `related_document_version_id` → `document_versions`, 두 컬럼의 조합 중복 불가 |
 
-어느 기기에서 요청해도 로그인한 계정의 알림을 조회합니다. 생성 시각(`created_at`)이 최신인 순으로 반환하고, 시각이 같으면 `notification_id` 내림차순으로 정렬합니다.
-
-| 쿼리 파라미터 | 타입 | 필수 | 설명 |
-| --- | --- | --- | --- |
-| `limit` | integer | | 한 번에 조회할 알림 수. 1~100, 기본 20 |
-| `offset` | integer | | 정렬된 목록에서 건너뛸 알림 수. 0 이상, 기본 0 |
-| `unread_only` | boolean | | `true`면 읽지 않은 알림만 목록에 포함. 기본 `false` |
-
-응답 `200`
-
-```json
-{
-  "notifications": [
-    {
-      "notification_id": "11111111-1111-4111-8111-111111111111",
-      "title": "관련 기록을 찾았어요",
-      "message": "프로세스.md와 관련된 기록이 있어요.",
-      "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
-      "created_at": "2026-11-27T07:00:00Z",
-      "is_read": false,
-      "related_document_count": 1
-    }
-  ],
-  "total_count": 3,
-  "unread_count": 1
-}
-```
-
-- `total_count`는 읽은 알림을 포함한 전체 수이고, `unread_count`는 안 읽은 알림 수입니다. 둘 다 관련 문서가 남아 있는 계정 전체 알림에서 계산하며, `unread_only`와 페이지 범위는 집계에 적용하지 않습니다.
-- `related_document_count`는 해당 알림에 남아 있는 관련 문서 항목 수입니다. 관련 항목이 모두 삭제된 알림은 목록과 집계에서 제외합니다.
-- `source_device_id`는 문서 변경을 보고한 기기의 ID입니다. 기기 정보가 없으면 `null`입니다. 앱에서 새 말풍선을 표시할 때는 현재 기기의 ID와 비교합니다. `is_read`는 사용자가 알림을 읽었는지 나타냅니다.
-
-### 알림 상세 조회
-
-`GET /api/v1/notifications/{notification_id}`
-
-목록에서 받은 `notification_id`(UUID)를 경로에 넣습니다. 상세를 조회해도 읽음 상태는 유지됩니다.
-
-응답 `200`
-
-```json
-{
-  "notification_id": "11111111-1111-4111-8111-111111111111",
-  "title": "관련 기록을 찾았어요",
-  "message": "프로세스.md와 관련된 기록이 있어요.",
-  "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
-  "created_at": "2026-11-27T07:00:00Z",
-  "is_read": false,
-  "source_document": {
-    "document_id": "5d2e8c1a-4d2f-4b8e-9a3c-2f1e0d9c8b7a",
-    "file_name": "프로세스.md",
-    "version": 3
-  },
-  "related_documents": [
-    {
-      "document_id": "66666666-6666-4666-8666-666666666666",
-      "file_name": "스케줄링 과제.md",
-      "version": 2,
-      "connection_reason": "두 문서 모두 라운드 로빈의 시간 할당을 다룹니다."
-    }
-  ]
-}
-```
-
-- `source_document`는 알림의 기준 문서입니다. `related_documents`에는 관련 문서 정보와 기준 문서에 연결된 이유가 들어갑니다.
-- 기기별 문서 경로를 조회할 때는 `document_id`와 현재 PC의 `device_id`를 사용합니다. 알림에 나온 버전을 내려받으려면 다운로드 URL 발급 요청에 `version` 값을 지정합니다.
-- 알림이 없거나 다른 계정의 소유이거나 관련 문서가 모두 삭제됐으면 `404`입니다. `notification_id`가 UUID 형식이 아니면 `422`입니다.
-
-### 알림 읽음 처리
-
-`PATCH /api/v1/notifications/{notification_id}/read`
-
-사용자가 알림을 확인했을 때 `notification_id`(UUID)를 경로에 넣어 요청합니다. 본문은 없습니다. 이미 읽은 알림에 다시 요청해도 같은 결과를 반환합니다.
-
-응답 `200`
-
-```json
-{
-  "notification_id": "11111111-1111-4111-8111-111111111111",
-  "is_read": true
-}
-```
-
-대상 알림과 UUID 형식에 대한 오류는 알림 상세 조회와 같습니다.
+- 상위 행을 삭제하면 하위 행도 함께 삭제됩니다(`ON DELETE CASCADE`). 단, 기기를 삭제하면 `documents.registered_device_id`와 `notifications.source_device_id`는 `NULL`로 바뀝니다.
+- API의 `version`은 `document_versions.version_no`, 문서 등록 요청의 `modified_at`은 `file_modified_at`에 저장됩니다.
 
 ## 미정 사항
+
+- AI 결과로 알림을 생성하는 방식(`/upload` 응답에 포함할지, 별도 호출로 받을지)과 호출 시점은 AI 담당과 확정해야 합니다.
+- 폴더 연결 해제나 제외 경로 추가 후에도 기존 알림은 그대로 조회됩니다. 숨길지는 팀 결정이 필요합니다.
 
 - `local_path`는 설계 초안대로 평문 저장합니다. 개인정보 고지와 보관 기간은 팀 결정이 필요합니다.
 - PK 이름 규칙(`id` vs `테이블_id`)이 정해지면 컬럼 이름이 바뀔 수 있습니다.
@@ -621,6 +836,6 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 - 경로는 Unicode NFC로 맞춰 비교합니다. Windows 대소문자 구분 정책은 미정이며 현재는 대소문자를 구분합니다.
 - 백엔드 ↔ AI 동기/비동기 방식, 검색어 임베딩 형식, AI 서버 인증(내부 토큰)은 AI 담당과 확정해야 합니다. 문서 처리 엔드포인트는 `/upload`로 확인했습니다. 현재는 업로드 완료 응답 후 같은 서버에서 AI를 호출하므로, 처리 중 서버가 꺼지면 버전이 `processing`에 남습니다(작업 큐 도입 시 해결).
 - URL 유효 시간(업로드·다운로드 1800초, AI용 600초)과 업로드 크기 제한(100MB)은 임시 기본값이며 환경 변수로 바꿀 수 있습니다.
-- 멱등성 기준(최신 버전과 해시·크기 비교), 파일 이동·이름 변경·삭제 시 문서 처리는 팀 확정 전입니다.
+- 멱등성 기준(최신 버전과 해시·크기 비교)은 팀 확정 전입니다. 파일 삭제·이동·이름 변경은 다른 문서로 보고 기존 문서를 삭제합니다(`DELETE /documents/{document_id}`).
 - 지원 파일 형식은 미정입니다. 현재 백엔드는 형식을 제한하지 않아 `.hwp`도 등록·업로드되고 분석 단계에서 실패합니다. 지원 목록이 정해지면 등록 단계에서 거부합니다.
 - 임베딩 차원이 정해지면 `chunks.embedding`을 `vector(N)`으로 고정하고 검색 인덱스(HNSW 등)를 추가합니다. 지금은 인덱스 없이 전체 비교합니다. AI 모델을 바꾸면 기존 청크는 새 모델로 다시 분석해야 검색됩니다.
