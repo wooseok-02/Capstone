@@ -1,14 +1,14 @@
 # Knowledge Pet API 명세서
 
-기기 등록, 폴더 지정, 문서 업로드·검색·다운로드, 알림 API의 명세입니다. 소셜 로그인 API는 [백엔드 README](../README.md)를 참고하세요.
+로그인, 기기 등록, 폴더 지정, 문서 업로드·검색·다운로드, 알림 API의 명세입니다. 소셜 로그인 제공자 설정은 [백엔드 README](../README.md#소셜-로그인-설정)를 참고하세요.
 
 ## 공통 규칙
 
 | 항목 | 내용 |
 | --- | --- |
 | 로컬 Base URL | `http://localhost:8000` |
-| 인증 | 모든 API에 `Authorization: Bearer <access_token>` 필요 |
-| 형식 | 요청과 응답 본문은 `application/json` |
+| 인증 | `/me`와 `/api/v1/*`에 `Authorization: Bearer <access_token>` 필요. `/auth/*`는 필요 없음 |
+| 형식 | 요청과 응답 본문은 `application/json`. `/auth/*`의 `302` 응답은 본문 없음 |
 | ID | `device_id`, `folder_id`, `scan_id`, `document_id`, `document_version_id`, `chunk_id`, `notification_id`는 UUID. `user_id`는 정수(BIGINT) |
 | 시각 | ISO 8601 형식이며 시간대를 포함 |
 | 캐시 | 응답에 `Cache-Control: no-store` 포함 |
@@ -19,13 +19,14 @@
 
 | 상태 | 의미 |
 | --- | --- |
-| `401` | Access Token이 없거나, 유효하지 않거나, 세션이 종료됨 |
-| `404` | 대상이 없거나 **다른 계정의 소유**임 |
-| `409` | 같은 기기에 이미 등록된 폴더, 업로드가 확인되지 않은 버전 다운로드 |
+| `400` | 로그인 시작 값이 일부만 있음, 소셜 로그인 요청 만료·불일치·취소 |
+| `401` | Access Token이 없거나, 유효하지 않거나, 세션이 종료됨. 로그인 코드·Refresh Token이 유효하지 않음. 소셜 인증을 확인할 수 없음 |
+| `404` | 대상이 없거나 **다른 계정의 소유**임, 지원하지 않는 소셜 로그인 제공자 |
+| `409` | 같은 기기에 이미 등록된 폴더, 업로드가 확인되지 않은 버전 다운로드, 로그인 중 계정 상태 변경 |
 | `413` | 업로드 크기 제한 초과 |
 | `422` | 요청 형식 또는 경로 검증 실패, 제외된 폴더의 파일 등록 |
-| `502` | R2 또는 AI 서버 응답 실패 |
-| `503` | R2 또는 AI 서버 설정이 비어 있음 |
+| `502` | R2, AI 서버 또는 소셜 로그인 서버 응답 실패 |
+| `503` | R2 또는 AI 서버 설정이 비어 있음, 소셜 로그인 설정이 없거나 잘못됨 |
 
 다른 계정의 기기·폴더·문서·알림은 존재 여부가 드러나지 않도록 `403` 대신 `404`로 응답합니다. 검색은 내 문서만 대상으로 하므로 다른 계정의 문서는 결과에 나오지 않습니다.
 
@@ -37,6 +38,12 @@
 
 | 기능 | 메서드 | 경로 | 성공 |
 | --- | --- | --- | --- |
+| 소셜 로그인 시작 | `GET` | `/auth/{provider}/start` | `302` |
+| 소셜 인증 결과 확인 | `GET` | `/auth/{provider}/callback` | `200`(브라우저), `302`(Electron) |
+| Electron 로그인 코드 교환 | `POST` | `/auth/exchange` | `200` |
+| 로그인 토큰 갱신 | `POST` | `/auth/refresh` | `200` |
+| 현재 세션 로그아웃 | `POST` | `/auth/logout` | `204` |
+| 내 회원 정보 조회 | `GET` | `/me` | `200` |
 | 기기 등록 | `POST` | `/api/v1/devices` | `201` |
 | 폴더 등록 | `POST` | `/api/v1/folders` | `201` |
 | 폴더 목록 조회 | `GET` | `/api/v1/folders` | `200` |
@@ -59,6 +66,159 @@
 | 알림 목록 조회 | `GET` | `/api/v1/notifications` | `200` |
 | 알림 상세 조회 | `GET` | `/api/v1/notifications/{notification_id}` | `200` |
 | 알림 읽음 처리 | `PATCH` | `/api/v1/notifications/{notification_id}/read` | `200` |
+
+## 로그인
+
+### 로그인 흐름
+
+```txt
+GET /auth/{provider}/start ─→ 소셜 로그인 ─→ GET /auth/{provider}/callback
+  ├ Electron: 302로 앱에 일회용 코드 전달 ─→ POST /auth/exchange ─→ 토큰 발급
+  └ 브라우저: 화면에 토큰 JSON 표시 (테스트용)
+```
+
+| 항목 | 값 |
+| --- | --- |
+| 제공자 (`provider`) | `google`, `naver`, `kakao` |
+| 소셜 인증을 마쳐야 하는 시간 | 로그인 시작 후 10분 |
+| Electron 일회용 코드 | 2분, 한 번만 사용 가능 |
+| Access Token | 15분 (`expires_in`: 900) |
+| 로그인 세션 | 최초 로그인부터 최대 14일. 토큰을 갱신해도 늘어나지 않음 |
+
+로그인과 회원가입은 구분하지 않습니다. 처음 로그인한 소셜 계정은 자동으로 가입됩니다. 앱에서 구현하는 순서는 [Electron 앱 연결](../README.md#electron-앱-연결)을 참고하세요.
+
+### 소셜 로그인 시작
+
+`GET /auth/{provider}/start`
+
+기본 브라우저에서 엽니다. `fetch`로 호출하는 JSON API가 아닙니다. Electron에서 시작할 때는 쿼리 두 개를 **함께** 보냅니다.
+
+| 쿼리 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `desktop_port` | integer | Electron만 | 앱이 `127.0.0.1`에 열어 둔 포트, 1~65535 |
+| `desktop_challenge` | string | Electron만 | 검증값을 SHA-256으로 해시한 뒤 끝의 `=` 없이 Base64URL로 인코딩한 43자 |
+
+응답 `302`, 본문 없음
+
+- `Location`: 선택한 제공자의 로그인 화면 주소
+- `Set-Cookie`: `oauth_flow` (10분, HttpOnly)
+- **오류:** 쿼리를 하나만 보냄 `400`, 지원하지 않는 제공자 `404`, 쿼리 형식 오류 `422`, 제공자 설정 없음 `503`.
+
+### 소셜 인증 결과 확인
+
+`GET /auth/{provider}/callback`
+
+소셜 인증을 마친 브라우저가 돌아오는 주소입니다. 앱이 직접 호출하지 않습니다.
+
+| 값 | 위치 | 설명 |
+| --- | --- | --- |
+| `code` | 쿼리 | 소셜 제공자의 인증 코드 |
+| `state` | 쿼리 | 시작한 로그인 요청을 확인하는 값 |
+| `error` | 쿼리 | 인증 취소 또는 실패 시 전달될 수 있는 값 |
+| `oauth_flow` | 쿠키 | 브라우저가 자동으로 전송 |
+
+**브라우저에서 시작한 경우** 응답 `200`
+
+```json
+{
+  "access_token": "ACCESS_TOKEN",
+  "refresh_token": "REFRESH_TOKEN",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+**Electron에서 시작한 경우** 응답 `302`, 본문 없음. 성공하면 `code`, 취소하면 `error=access_denied`, 실패하면 `error=login_failed`를 전달합니다.
+
+```txt
+Location: http://127.0.0.1:51004/oauth/callback?code=ONE_TIME_CODE
+```
+
+- `oauth_flow`가 없거나 만료됐거나 `state`가 다르면 시작 방식과 관계없이 `400`입니다.
+- 브라우저에서 시작했을 때 취소·실패는 `400`, 소셜 인증 확인 실패는 `401`, 소셜 로그인 서버 연결 실패는 `502`입니다.
+
+### Electron 로그인 코드 교환
+
+`POST /auth/exchange`
+
+앱이 받은 일회용 코드를 로그인 토큰으로 교환합니다.
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `code` | string | O | 앱으로 전달된 일회용 코드 |
+| `code_verifier` | string | O | 로그인 시작 때 만들어 보관한 원래 검증값. 43~128자, 영문·숫자·`-`·`.`·`_`·`~` |
+
+```json
+{ "code": "ONE_TIME_CODE", "code_verifier": "ORIGINAL_VERIFIER" }
+```
+
+응답 `200`
+
+```json
+{
+  "access_token": "ACCESS_TOKEN",
+  "refresh_token": "REFRESH_TOKEN",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+코드가 만료됐거나 이미 사용됐거나 검증값이 맞지 않으면 `401`입니다.
+
+### 로그인 토큰 갱신
+
+`POST /auth/refresh`
+
+앱을 다시 켰거나 Access Token이 만료됐을 때 호출합니다. 성공하면 **두 토큰 모두** 새 값으로 바꿔 저장합니다.
+
+```json
+{ "refresh_token": "REFRESH_TOKEN" }
+```
+
+응답 `200`
+
+```json
+{
+  "access_token": "NEW_ACCESS_TOKEN",
+  "refresh_token": "NEW_REFRESH_TOKEN",
+  "token_type": "bearer",
+  "expires_in": 900
+}
+```
+
+- 만료·종료됐거나 유효하지 않은 Refresh Token이면 `401`입니다.
+- 이미 교체된 Refresh Token을 다시 보내면 `401`이고 **그 세션이 종료**됩니다. 갱신 요청은 한 번에 하나씩 보냅니다.
+
+### 현재 세션 로그아웃
+
+`POST /auth/logout`
+
+보낸 Refresh Token의 세션만 종료합니다. 같은 계정으로 로그인한 다른 기기는 계속 사용할 수 있습니다.
+
+```json
+{ "refresh_token": "REFRESH_TOKEN" }
+```
+
+응답 `204`, 본문 없음. 이미 종료됐거나 유효하지 않은 토큰이어도 `204`입니다. 종료된 세션의 Access Token은 만료 전이라도 `401`로 거부됩니다.
+
+### 내 회원 정보 조회
+
+`GET /me`
+
+`Authorization: Bearer <access_token>`이 필요합니다. 다시 로그인한 뒤 같은 회원인지는 `id`로 확인합니다.
+
+응답 `200`
+
+```json
+{
+  "id": 42,
+  "provider": "NAVER",
+  "nickname": "지식펫",
+  "created_at": "2026-11-22T10:00:00+09:00"
+}
+```
+
+`provider`는 `GOOGLE`, `NAVER`, `KAKAO` 중 하나입니다. `nickname`은 제공자에게서 받지 못하면 `null`입니다.
 
 ## 기기
 
