@@ -681,14 +681,14 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 
 ### 알림 목록 조회
 
-`GET /api/v1/notifications?limit=20&offset=0&unread_only=false`
+`GET /api/v1/notifications?limit=20&offset=0&unread_only=true`
 
 생성 시각의 최신순이며, 시각이 같으면 `notification_id` 내림차순입니다.
 
 | 쿼리 | 타입 | 필수 | 설명 |
 | --- | --- | --- | --- |
-| `limit` | integer | | 1~100, 기본 20 |
-| `offset` | integer | | 0 이상, 기본 0 |
+| `limit` | integer | | 한 번에 조회할 알림 수. 1~100, 기본 20 |
+| `offset` | integer | | 정렬된 목록에서 건너뛸 알림 수. 0 이상, 기본 0 |
 | `unread_only` | boolean | | `true`면 읽지 않은 알림만 반환, 기본 `false` |
 
 응답 `200`
@@ -706,20 +706,20 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
       "related_document_count": 1
     }
   ],
-  "total_count": 1,
+  "total_count": 3,
   "unread_count": 1
 }
 ```
 
-- `total_count`와 `unread_count`는 계정 전체 기준이며, `unread_only`와 페이지 범위를 적용하기 **전**의 값입니다.
-- `source_device_id`는 기기를 모르거나 기기가 삭제되면 `null`입니다.
+- `total_count`는 읽은 알림을 포함한 전체 수이고, `unread_count`는 안 읽은 알림 수입니다. 둘 다 관련 문서가 남아 있는 계정 전체 알림에서 `unread_only`와 페이지 범위를 적용하기 **전**에 계산합니다. 위 예시는 전체 3개 중 안 읽은 알림 1개를 조회한 경우입니다.
+- `source_device_id`는 기기를 모르거나 기기가 삭제되면 `null`입니다. 앱은 이 값을 현재 기기의 ID와 비교해 말풍선을 표시할 기기를 판단합니다. `is_read`는 사용자가 알림을 읽었는지 나타냅니다.
 - `related_document_count`는 알림에 남아 있는 관련 문서 항목 수입니다.
 
 ### 알림 상세 조회
 
 `GET /api/v1/notifications/{notification_id}`
 
-기준 문서와 관련 문서, 각 관련 문서의 연결 이유를 반환합니다. 상세 조회만으로는 읽음 상태가 바뀌지 않습니다.
+목록에서 받은 `notification_id`(UUID)를 경로에 넣습니다. 기준 문서와 관련 문서, 각 관련 문서의 연결 이유를 반환합니다. 상세 조회만으로는 읽음 상태가 바뀌지 않습니다.
 
 응답 `200`
 
@@ -747,16 +747,16 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 }
 ```
 
-- `document_id`와 `version`은 다운로드 URL 발급에, `document_id`는 기기별 문서 경로 조회에 씁니다.
+- 다운로드 URL을 발급할 때는 경로에 `document_id`, 요청 본문에 `version`을 지정합니다. 기기별 문서 경로를 조회할 때는 `document_id`와 현재 PC의 `device_id`를 사용합니다.
 - `version`은 알림을 만들 때 연결한 버전이며 최신 버전이 아닐 수 있습니다.
 - `related_documents`의 순서는 유사도 순이 아닙니다.
-- 없는 알림이나 다른 계정의 알림은 `404`입니다.
+- 알림이 없거나 다른 계정의 소유이거나 관련 문서가 모두 삭제됐으면 `404`입니다. `notification_id`가 UUID 형식이 아니면 `422`입니다.
 
 ### 알림 읽음 처리
 
 `PATCH /api/v1/notifications/{notification_id}/read`
 
-요청 본문은 없습니다. 여러 번 요청해도 결과가 같습니다. 없는 알림이나 다른 계정의 알림은 `404`입니다.
+사용자가 알림을 확인했을 때 `notification_id`(UUID)를 경로에 넣어 요청합니다. 본문은 없습니다. 이미 읽은 알림에 다시 요청해도 `is_read: true`를 반환합니다. 대상 알림과 UUID 형식에 대한 오류는 상세 조회와 같습니다.
 
 응답 `200`
 
