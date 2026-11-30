@@ -1,6 +1,6 @@
 # Knowledge Pet API 명세서
 
-기기 등록, 폴더 지정, 문서 업로드·검색·다운로드 API의 명세입니다. 소셜 로그인 API는 [백엔드 README](../README.md)를 참고하세요.
+기기 등록, 폴더 지정, 문서 업로드·검색·다운로드, 알림 API의 명세입니다. 소셜 로그인 API는 [백엔드 README](../README.md)를 참고하세요.
 
 ## 공통 규칙
 
@@ -9,7 +9,7 @@
 | 로컬 Base URL | `http://localhost:8000` |
 | 인증 | 모든 API에 `Authorization: Bearer <access_token>` 필요 |
 | 형식 | 요청과 응답 본문은 `application/json` |
-| ID | `device_id`, `folder_id`, `scan_id`, `document_id`, `chunk_id`는 UUID |
+| ID | `device_id`, `folder_id`, `scan_id`, `document_id`, `chunk_id`, `notification_id`는 UUID |
 | 시각 | ISO 8601 형식이며 시간대를 포함 |
 | 캐시 | 응답에 `Cache-Control: no-store` 포함 |
 
@@ -27,7 +27,7 @@
 | `502` | R2 또는 AI 서버 응답 실패 |
 | `503` | R2 또는 AI 서버 설정이 비어 있음 |
 
-다른 계정의 기기·폴더·문서는 존재 여부가 드러나지 않도록 `403` 대신 `404`로 응답합니다. 검색은 내 문서만 대상으로 하므로 다른 계정의 문서는 결과에 나오지 않습니다.
+다른 계정의 기기·폴더·문서·알림은 존재 여부가 드러나지 않도록 `403` 대신 `404`로 응답합니다. 검색은 내 문서만 대상으로 하므로 다른 계정의 문서는 결과에 나오지 않습니다.
 
 ```json
 { "detail": "폴더를 찾을 수 없습니다." }
@@ -37,6 +37,9 @@
 
 | 기능 | 메서드 | 경로 | 성공 |
 | --- | --- | --- | --- |
+| 알림 목록 조회 | `GET` | `/api/v1/notifications` | `200` |
+| 알림 상세 조회 | `GET` | `/api/v1/notifications/{notification_id}` | `200` |
+| 알림 읽음 처리 | `PATCH` | `/api/v1/notifications/{notification_id}/read` | `200` |
 | 기기 등록 | `POST` | `/api/v1/devices` | `201` |
 | 폴더 등록 | `POST` | `/api/v1/folders` | `201` |
 | 폴더 목록 조회 | `GET` | `/api/v1/folders` | `200` |
@@ -518,6 +521,97 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 ```json
 { "embedding_model": "<문서와 같은 모델>", "embedding_dim": 384, "embedding": [0.01, -0.03] }
 ```
+
+## 알림
+
+### 알림 목록 조회
+
+`GET /api/v1/notifications?limit=20&offset=0&unread_only=true`
+
+어느 기기에서 요청해도 로그인한 계정의 알림을 조회합니다. 생성 시각(`created_at`)이 최신인 순으로 반환하고, 시각이 같으면 `notification_id` 내림차순으로 정렬합니다.
+
+| 쿼리 파라미터 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `limit` | integer | | 한 번에 조회할 알림 수. 1~100, 기본 20 |
+| `offset` | integer | | 정렬된 목록에서 건너뛸 알림 수. 0 이상, 기본 0 |
+| `unread_only` | boolean | | `true`면 읽지 않은 알림만 목록에 포함. 기본 `false` |
+
+응답 `200`
+
+```json
+{
+  "notifications": [
+    {
+      "notification_id": "11111111-1111-4111-8111-111111111111",
+      "title": "관련 기록을 찾았어요",
+      "message": "프로세스.md와 관련된 기록이 있어요.",
+      "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+      "created_at": "2026-11-27T07:00:00Z",
+      "is_read": false,
+      "related_document_count": 1
+    }
+  ],
+  "total_count": 3,
+  "unread_count": 1
+}
+```
+
+- `total_count`는 읽은 알림을 포함한 전체 수이고, `unread_count`는 안 읽은 알림 수입니다. 둘 다 관련 문서가 남아 있는 계정 전체 알림에서 계산하며, `unread_only`와 페이지 범위는 집계에 적용하지 않습니다.
+- `related_document_count`는 해당 알림에 남아 있는 관련 문서 항목 수입니다. 관련 항목이 모두 삭제된 알림은 목록과 집계에서 제외합니다.
+- `source_device_id`는 문서 변경을 보고한 기기의 ID입니다. 기기 정보가 없으면 `null`입니다. 앱에서 새 말풍선을 표시할 때는 현재 기기의 ID와 비교합니다. `is_read`는 사용자가 알림을 읽었는지 나타냅니다.
+
+### 알림 상세 조회
+
+`GET /api/v1/notifications/{notification_id}`
+
+목록에서 받은 `notification_id`(UUID)를 경로에 넣습니다. 상세를 조회해도 읽음 상태는 유지됩니다.
+
+응답 `200`
+
+```json
+{
+  "notification_id": "11111111-1111-4111-8111-111111111111",
+  "title": "관련 기록을 찾았어요",
+  "message": "프로세스.md와 관련된 기록이 있어요.",
+  "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+  "created_at": "2026-11-27T07:00:00Z",
+  "is_read": false,
+  "source_document": {
+    "document_id": "5d2e8c1a-4d2f-4b8e-9a3c-2f1e0d9c8b7a",
+    "file_name": "프로세스.md",
+    "version": 3
+  },
+  "related_documents": [
+    {
+      "document_id": "66666666-6666-4666-8666-666666666666",
+      "file_name": "스케줄링 과제.md",
+      "version": 2,
+      "connection_reason": "두 문서 모두 라운드 로빈의 시간 할당을 다룹니다."
+    }
+  ]
+}
+```
+
+- `source_document`는 알림의 기준 문서입니다. `related_documents`에는 관련 문서 정보와 기준 문서에 연결된 이유가 들어갑니다.
+- 기기별 문서 경로를 조회할 때는 `document_id`와 현재 PC의 `device_id`를 사용합니다. 알림에 나온 버전을 내려받으려면 다운로드 URL 발급 요청에 `version` 값을 지정합니다.
+- 알림이 없거나 다른 계정의 소유이거나 관련 문서가 모두 삭제됐으면 `404`입니다. `notification_id`가 UUID 형식이 아니면 `422`입니다.
+
+### 알림 읽음 처리
+
+`PATCH /api/v1/notifications/{notification_id}/read`
+
+사용자가 알림을 확인했을 때 `notification_id`(UUID)를 경로에 넣어 요청합니다. 본문은 없습니다. 이미 읽은 알림에 다시 요청해도 같은 결과를 반환합니다.
+
+응답 `200`
+
+```json
+{
+  "notification_id": "11111111-1111-4111-8111-111111111111",
+  "is_read": true
+}
+```
+
+대상 알림과 UUID 형식에 대한 오류는 알림 상세 조회와 같습니다.
 
 ## 미정 사항
 
