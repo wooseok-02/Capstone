@@ -12,9 +12,9 @@ from schema import (
     EmbeddingResponse,
     EmbeddingSuccessResponse,
 )
-from service.load.file_loader import load_file
-from service.load.file_chunker import chunk_documents
-from service.load.embedding import MODEL_NAME, embed_documents
+from service.embedding.file_loader import load_file
+from service.embedding.file_chunker import chunk_documents
+from service.embedding.embedding import MODEL_NAME, embed_documents
 
 app = FastAPI()
 logger = logging.getLogger(__name__)

@@ -23,9 +23,9 @@ def benchmark_file(
     from io import BytesIO
     from time import perf_counter
 
-    from service.load.file_loader import load_file
-    from service.load.file_chunker import chunk_documents
-    from service.load.embedding import MODEL_NAME, embed_documents, load_embedding_model
+    from service.embedding.file_loader import load_file
+    from service.embedding.file_chunker import chunk_documents
+    from service.embedding.embedding import MODEL_NAME, embed_documents, load_embedding_model
 
     with BytesIO(file_bytes) as file:
         start = perf_counter()

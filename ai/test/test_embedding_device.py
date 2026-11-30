@@ -1,4 +1,4 @@
-from service.load import embedding
+from service.embedding import embedding
 
 
 def test_embedding_model_uses_configured_device(monkeypatch):

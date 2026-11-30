@@ -4,9 +4,9 @@ from time import perf_counter
 import pytest
 from langchain_core.documents import Document
 
-from service.load.file_loader import FILE_PATH, load_file
-from service.load.file_chunker import chunk_documents
-from service.load.embedding import MODEL_NAME, embed_documents, load_embedding_model
+from service.embedding.file_loader import FILE_PATH, load_file
+from service.embedding.file_chunker import chunk_documents
+from service.embedding.embedding import MODEL_NAME, embed_documents, load_embedding_model
 
 
 MODAL_BENCHMARK_APP = "capstone-ai-benchmark"
