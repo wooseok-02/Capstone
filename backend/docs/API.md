@@ -1,6 +1,6 @@
 # Knowledge Pet API 명세서
 
-기기 등록, 폴더 지정, 문서 업로드·검색·다운로드 API의 명세입니다. 소셜 로그인 API는 [백엔드 README](../README.md)를 참고하세요.
+기기 등록, 폴더 지정, 문서 업로드·검색·다운로드, 알림 API의 명세입니다. 소셜 로그인 API는 [백엔드 README](../README.md)를 참고하세요.
 
 ## 공통 규칙
 
@@ -9,7 +9,7 @@
 | 로컬 Base URL | `http://localhost:8000` |
 | 인증 | 모든 API에 `Authorization: Bearer <access_token>` 필요 |
 | 형식 | 요청과 응답 본문은 `application/json` |
-| ID | `device_id`, `folder_id`, `scan_id`, `document_id`, `chunk_id`는 UUID |
+| ID | `device_id`, `folder_id`, `scan_id`, `document_id`, `document_version_id`, `chunk_id`, `notification_id`는 UUID. `user_id`는 정수(BIGINT) |
 | 시각 | ISO 8601 형식이며 시간대를 포함 |
 | 캐시 | 응답에 `Cache-Control: no-store` 포함 |
 
@@ -27,7 +27,7 @@
 | `502` | R2 또는 AI 서버 응답 실패 |
 | `503` | R2 또는 AI 서버 설정이 비어 있음 |
 
-다른 계정의 기기·폴더·문서는 존재 여부가 드러나지 않도록 `403` 대신 `404`로 응답합니다. 검색은 내 문서만 대상으로 하므로 다른 계정의 문서는 결과에 나오지 않습니다.
+다른 계정의 기기·폴더·문서·알림은 존재 여부가 드러나지 않도록 `403` 대신 `404`로 응답합니다. 검색은 내 문서만 대상으로 하므로 다른 계정의 문서는 결과에 나오지 않습니다.
 
 ```json
 { "detail": "폴더를 찾을 수 없습니다." }
@@ -56,6 +56,9 @@
 | 다운로드 URL | `POST` | `/api/v1/documents/{document_id}/download-url` | `200` |
 | 원본 다운로드 | `GET` | 응답의 `download_url` (R2 직접) | `200` |
 | 문서 삭제 | `DELETE` | `/api/v1/documents/{document_id}` | `204` |
+| 알림 목록 조회 | `GET` | `/api/v1/notifications` | `200` |
+| 알림 상세 조회 | `GET` | `/api/v1/notifications/{notification_id}` | `200` |
+| 알림 읽음 처리 | `PATCH` | `/api/v1/notifications/{notification_id}/read` | `200` |
 
 ## 기기
 
@@ -502,8 +505,104 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 - R2는 `{user_id}/{document_id}/` 아래 객체를 모두 지웁니다. 재업로드 중 남은 객체도 함께 정리됩니다.
 - R2 삭제가 실패하면 `502`이고 DB는 그대로입니다. 같은 요청을 다시 보내면 남은 객체부터 이어서 지웁니다.
 - 다른 계정의 문서나 이미 지운 문서는 `404`입니다.
+- 이 문서가 기준인 알림은 함께 삭제되고, 관련 문서로 포함된 알림에서는 해당 항목만 삭제됩니다. 관련 항목이 하나도 남지 않은 알림은 조회되지 않습니다.
 - 분석 중(`processing`)인 문서를 지우면 AI 결과는 저장되지 않고 버려집니다.
 - 삭제 후에도 이전에 발급된 `upload_url`(최대 30분)로 올리면 R2에 객체가 남을 수 있습니다. 삭제한 문서의 URL은 더 쓰지 않아야 합니다.
+
+## 알림
+
+기준 문서와 관련된 문서를 찾았을 때의 알림을 조회합니다.
+
+- **현재 상태:** 조회·읽음 API와 저장 서비스는 구현되어 있지만, AI 결과를 받아 알림을 만드는 부분은 아직 연결되지 않았습니다. 문서를 업로드해도 알림이 자동으로 생기지 않으며, 알림 생성용 HTTP API는 없습니다.
+- **조회 범위:** 어느 기기에서 요청해도 내 계정의 전체 알림을 조회합니다. `source_device_id`는 문서 변경을 보고한 기기이며 조회 조건이 아닙니다.
+- **중복 방지:** 기준 문서 버전 하나에 알림은 하나입니다. 같은 알림 안에서 관련 문서 버전도 중복되지 않습니다.
+- **숨김 조건:** 관련 문서 항목이 하나도 없는 알림은 목록과 개수에서 빠지고, 상세 조회와 읽음 처리는 `404`입니다.
+- `title`과 `message`는 DB에 저장하지 않고 조회할 때 기준 문서의 현재 파일 이름으로 만듭니다.
+
+### 알림 목록 조회
+
+`GET /api/v1/notifications?limit=20&offset=0&unread_only=false`
+
+생성 시각의 최신순이며, 시각이 같으면 `notification_id` 내림차순입니다.
+
+| 쿼리 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `limit` | integer | | 1~100, 기본 20 |
+| `offset` | integer | | 0 이상, 기본 0 |
+| `unread_only` | boolean | | `true`면 읽지 않은 알림만 반환, 기본 `false` |
+
+응답 `200`
+
+```json
+{
+  "notifications": [
+    {
+      "notification_id": "4c8a1e2b-6d3f-4a7c-9b5e-0f1d2c3b4a59",
+      "is_read": false,
+      "title": "관련 기록을 찾았어요",
+      "message": "프로세스.md와 관련된 기록이 있어요.",
+      "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+      "created_at": "2026-11-29T06:00:00Z",
+      "related_document_count": 1
+    }
+  ],
+  "total_count": 1,
+  "unread_count": 1
+}
+```
+
+- `total_count`와 `unread_count`는 계정 전체 기준이며, `unread_only`와 페이지 범위를 적용하기 **전**의 값입니다.
+- `source_device_id`는 기기를 모르거나 기기가 삭제되면 `null`입니다.
+- `related_document_count`는 알림에 남아 있는 관련 문서 항목 수입니다.
+
+### 알림 상세 조회
+
+`GET /api/v1/notifications/{notification_id}`
+
+기준 문서와 관련 문서, 각 관련 문서의 연결 이유를 반환합니다. 상세 조회만으로는 읽음 상태가 바뀌지 않습니다.
+
+응답 `200`
+
+```json
+{
+  "notification_id": "4c8a1e2b-6d3f-4a7c-9b5e-0f1d2c3b4a59",
+  "is_read": false,
+  "title": "관련 기록을 찾았어요",
+  "message": "프로세스.md와 관련된 기록이 있어요.",
+  "source_device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+  "created_at": "2026-11-29T06:00:00Z",
+  "source_document": {
+    "document_id": "5d2e8c1a-2b7f-4f3a-9c61-1e0d3a4b5c6d",
+    "file_name": "프로세스.md",
+    "version": 1
+  },
+  "related_documents": [
+    {
+      "document_id": "8e7d6c5b-4a39-4281-9706-5f4e3d2c1b0a",
+      "file_name": "운영체제 과제.md",
+      "version": 3,
+      "connection_reason": "같은 주제를 설명해요."
+    }
+  ]
+}
+```
+
+- `document_id`와 `version`은 다운로드 URL 발급에, `document_id`는 기기별 문서 경로 조회에 씁니다.
+- `version`은 알림을 만들 때 연결한 버전이며 최신 버전이 아닐 수 있습니다.
+- `related_documents`의 순서는 유사도 순이 아닙니다.
+- 없는 알림이나 다른 계정의 알림은 `404`입니다.
+
+### 알림 읽음 처리
+
+`PATCH /api/v1/notifications/{notification_id}/read`
+
+요청 본문은 없습니다. 여러 번 요청해도 결과가 같습니다. 없는 알림이나 다른 계정의 알림은 `404`입니다.
+
+응답 `200`
+
+```json
+{ "notification_id": "4c8a1e2b-6d3f-4a7c-9b5e-0f1d2c3b4a59", "is_read": true }
+```
 
 ## 백엔드 ↔ AI 서버
 
@@ -542,7 +641,34 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 { "embedding_model": "<문서와 같은 모델>", "embedding_dim": 384, "embedding": [0.01, -0.03] }
 ```
 
+## DB 테이블
+
+[001_initial.sql](../sql/001_initial.sql) 기준입니다. 전체 컬럼과 제약 조건은 SQL 파일을 따릅니다.
+
+| 테이블 | 용도 | 주요 키·제약 |
+| --- | --- | --- |
+| `users` | 회원 | PK `id`(BIGINT), `(provider, provider_user_id)` 중복 불가 |
+| `refresh_token` | 로그인 세션 | PK `id`, `user_id` → `users`, `token_hash` 중복 불가 |
+| `used_refresh_tokens` | 이미 사용한 갱신 토큰 | PK `token_hash`, `session_id` → `refresh_token` |
+| `desktop_login_codes` | Electron 로그인 일회용 코드 | PK `code_hash` |
+| `devices` | 사용자 기기 | PK `device_id`, `user_id` → `users` |
+| `folders` | 등록 폴더 | PK `folder_id`, `user_id` → `users`, `status`는 `registered`/`disconnected` |
+| `folder_locations` | 기기별 폴더 경로 | PK `(folder_id, device_id)`, `(device_id, normalized_path)` 중복 불가 |
+| `folder_exclusions` | 제외 경로 | PK `exclusion_id`, `(folder_id, relative_path)` 중복 불가 |
+| `documents` | 문서 | PK `document_id`, `folder_id` → `folders`, `(folder_id, relative_path)` 중복 불가 |
+| `document_versions` | 문서 버전·처리 상태 | PK `document_version_id`, `(document_id, version_no)`·`object_key` 중복 불가 |
+| `document_locations` | 기기별 문서 경로 | PK `(document_id, device_id)` |
+| `chunks` | 청크 텍스트·벡터 | PK `chunk_id`, `(document_version_id, chunk_index)` 중복 불가, `embedding`은 차원 미고정 `vector` |
+| `notifications` | 알림 | PK `notification_id`, `user_id` → `users`, `source_document_version_id` → `document_versions`(중복 불가), `source_device_id` → `devices` |
+| `notification_items` | 알림별 관련 문서·연결 이유 | PK `notification_item_id`, `notification_id` → `notifications`, `related_document_version_id` → `document_versions`, 두 컬럼의 조합 중복 불가 |
+
+- 상위 행을 삭제하면 하위 행도 함께 삭제됩니다(`ON DELETE CASCADE`). 단, 기기를 삭제하면 `documents.registered_device_id`와 `notifications.source_device_id`는 `NULL`로 바뀝니다.
+- API의 `version`은 `document_versions.version_no`, 문서 등록 요청의 `modified_at`은 `file_modified_at`에 저장됩니다.
+
 ## 미정 사항
+
+- AI 결과로 알림을 생성하는 방식(`/upload` 응답에 포함할지, 별도 호출로 받을지)과 호출 시점은 AI 담당과 확정해야 합니다.
+- 폴더 연결 해제나 제외 경로 추가 후에도 기존 알림은 그대로 조회됩니다. 숨길지는 팀 결정이 필요합니다.
 
 - `local_path`는 설계 초안대로 평문 저장합니다. 개인정보 고지와 보관 기간은 팀 결정이 필요합니다.
 - PK 이름 규칙(`id` vs `테이블_id`)이 정해지면 컬럼 이름이 바뀔 수 있습니다.
