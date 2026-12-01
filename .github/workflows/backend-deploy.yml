@@ -1,0 +1,26 @@
+name: Backend Deploy
+
+on:
+  push:
+    branches: [backend]
+
+permissions: {}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    concurrency: backend-deploy
+    steps:
+      - name: 서버 배포
+        env:
+          SSH_TARGET: ${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077; echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519)
+          echo "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+          # shellcheck disable=SC2029
+          ssh "$SSH_TARGET" "cd '$DEPLOY_PATH/backend' && git pull --ff-only origin backend && docker compose up -d --build"
