@@ -1,11 +1,11 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
 
 from ..core.auth import CurrentUserId
 from ..core.security import NO_STORE, SettingsDependency
 from ..database import connect
-from ..schemas.document import FolderDocumentsResponse
+from ..schemas.document import FolderDocumentsResponse, RetryFailedResponse
 from ..schemas.folder import (
     ExclusionsResponse,
     ExclusionsSavedResponse,
@@ -72,6 +72,24 @@ def list_documents(folder_id: UUID, user_id: CurrentUserId, settings: SettingsDe
     with connect(settings) as db:
         documents = document_service.list_folder_documents(db, user_id, folder_id, limit, offset)
     return {"folder_id": folder_id, "documents": documents}
+
+
+@router.post(
+    "/{folder_id}/retry-failed", status_code=202, response_model=RetryFailedResponse,
+    summary="실패한 문서 전체 재시도",
+    description=(
+        "폴더에서 분석에 실패한 문서를 모두 다시 분석합니다. 업로드가 끝나지 않은 문서는 파일이 PC에 있으므로 "
+        "`reupload_required`로 돌려주며, 앱이 문서 등록부터 다시 해야 합니다."
+    ),
+    response_description="분석을 다시 시작한 문서와 다시 업로드해야 하는 문서입니다.",
+)
+def retry_failed(folder_id: UUID, background: BackgroundTasks, user_id: CurrentUserId, settings: SettingsDependency):
+    with connect(settings) as db:
+        result, version_ids = document_service.retry_failed_documents(db, settings, user_id, folder_id)
+    # 커밋 후 응답을 보내고 나서 AI 처리를 시작한다.
+    if version_ids:
+        background.add_task(document_service.process_versions, settings, version_ids)
+    return result
 
 
 @router.put(

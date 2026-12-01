@@ -270,6 +270,56 @@ def list_folder_documents(db, user_id: int, folder_id: UUID, limit: int, offset:
         """, (folder_id, limit, offset)).fetchall()
 
 
+def retry_failed_documents(db, settings: Settings, user_id: int, folder_id: UUID) -> tuple[dict, list[UUID]]:
+    """폴더에서 실패한 최신 버전을 모은다. 두 번째 값은 분석을 다시 시작할 버전 ID다.
+
+    원본이 R2에 있는 분석 실패만 서버가 재시도한다. 업로드 실패는 파일이 사용자 PC에 있어 앱이 다시 올려야 한다.
+    """
+    # 같은 폴더의 전체 재시도가 겹치면 이 잠금에서 차례로 처리된다.
+    get_owned_folder(db, user_id, folder_id, lock=True)
+    excluded = read_exclusions(db, folder_id)
+    rows = db.execute("""
+        SELECT d.document_id, d.relative_path, latest.document_version_id, latest.version_no AS version,
+               latest.status, latest.error_code
+        FROM documents d
+        JOIN LATERAL (
+            SELECT document_version_id, version_no, status, error_code FROM document_versions v
+            WHERE v.document_id = d.document_id ORDER BY version_no DESC LIMIT 1
+        ) latest ON TRUE
+        WHERE d.folder_id = %s AND latest.status IN ('upload_pending', 'upload_failed', 'processing_failed')
+        ORDER BY d.relative_path COLLATE "C"
+        """, (folder_id,)).fetchall()
+    rows = [row for row in rows if not is_excluded(row["relative_path"], excluded)]
+    failed = [row for row in rows if row["status"] == "processing_failed"]
+    if failed and not ai_client.processing_configured(settings):
+        raise HTTPException(503, "AI 서버가 설정되지 않았습니다.")
+
+    started = set()
+    if failed:
+        # 조회한 뒤 개별 재시도가 먼저 시작한 버전은 상태 조건에서 빠져 두 번 분석되지 않는다.
+        started = {row["document_version_id"] for row in db.execute("""
+            UPDATE document_versions SET status = 'processing', error_code = NULL
+            WHERE document_version_id = ANY(%s) AND status = 'processing_failed'
+            RETURNING document_version_id
+            """, ([row["document_version_id"] for row in failed],)).fetchall()}
+    reprocessing = [{**row, "status": "processing"} for row in failed if row["document_version_id"] in started]
+    return {
+        "folder_id": folder_id,
+        "reprocessing": reprocessing,
+        "reupload_required": [row for row in rows if row["status"] != "processing_failed"],
+    }, [row["document_version_id"] for row in reprocessing]
+
+
+def process_versions(settings: Settings, document_version_ids: list[UUID]) -> None:
+    """전체 재시도한 버전을 하나씩 분석한다. 한꺼번에 호출하면 AI 서버 대기로 시간 초과가 날 수 있다."""
+    for document_version_id in document_version_ids:
+        try:
+            process_version(settings, document_version_id)
+        except Exception:
+            # 한 버전에서 DB 연결 등이 실패해도 나머지는 계속 처리한다.
+            logger.exception("document retry failed: version=%s", document_version_id)
+
+
 def get_document_detail(db, user_id: int, document_id: UUID) -> dict:
     get_owned_document(db, user_id, document_id)
     document = db.execute(f"""

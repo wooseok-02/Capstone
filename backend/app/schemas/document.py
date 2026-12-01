@@ -104,6 +104,20 @@ class FolderDocumentsResponse(BaseModel):
     documents: list[DocumentSummary] = Field(description="문서 목록입니다.")
 
 
+class RetryTarget(BaseModel):
+    document_id: UUID = Field(description="문서 ID입니다.")
+    relative_path: str = Field(description="폴더 루트 기준 경로입니다.")
+    version: int = Field(description="가장 최근 버전 번호입니다.")
+    status: str = Field(description="요청을 처리한 뒤의 버전 상태입니다.")
+    error_code: str | None = Field(description="재시도 전의 실패 원인 코드입니다.")
+
+
+class RetryFailedResponse(BaseModel):
+    folder_id: UUID = Field(description="폴더 ID입니다.")
+    reprocessing: list[RetryTarget] = Field(description="서버가 분석을 다시 시작한 문서입니다.")
+    reupload_required: list[RetryTarget] = Field(description="앱이 문서 등록부터 다시 해야 하는 문서입니다.")
+
+
 class DownloadUrlResponse(BaseModel):
     document_id: UUID = Field(description="문서 ID입니다.")
     version: int = Field(description="버전 번호입니다.")

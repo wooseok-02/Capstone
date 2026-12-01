@@ -150,6 +150,7 @@ Docker를 쓰면 PostgreSQL 설치와 스키마 실행이 자동으로 처리됩
 | `GET /api/v1/folders/{folder_id}/exclusions` | 저장된 제외 폴더를 조회합니다. |
 | `POST /api/v1/folders/{folder_id}/rescan` | 재탐색 요청 식별자를 발급합니다. |
 | `DELETE /api/v1/folders/{folder_id}` | 폴더와 기기의 연결을 해제합니다. |
+| `POST /api/v1/folders/{folder_id}/retry-failed` | 분석에 실패한 문서를 모두 다시 분석하고, 다시 업로드해야 하는 문서를 알려줍니다. |
 | `GET /api/v1/folders/{folder_id}/documents` | 폴더의 문서와 최신 버전 상태를 조회합니다. |
 
 ### 문서·검색

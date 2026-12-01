@@ -51,6 +51,7 @@
 | 제외 폴더 저장 | `PUT` | `/api/v1/folders/{folder_id}/exclusions` | `200` |
 | 제외 폴더 조회 | `GET` | `/api/v1/folders/{folder_id}/exclusions` | `200` |
 | 재탐색 요청 | `POST` | `/api/v1/folders/{folder_id}/rescan` | `202` |
+| 실패한 문서 전체 재시도 | `POST` | `/api/v1/folders/{folder_id}/retry-failed` | `202` |
 | 폴더 연결 해제 | `DELETE` | `/api/v1/folders/{folder_id}` | `204` |
 | 폴더 내 문서 목록 | `GET` | `/api/v1/folders/{folder_id}/documents` | `200` |
 | 문서 등록·업로드 URL | `POST` | `/api/v1/documents` | `201` |
@@ -427,6 +428,37 @@ Electron은 파일 경로가 제외 경로와 같거나 `제외 경로/`로 시�
 }
 ```
 
+### 실패한 문서 전체 재시도
+
+`POST /api/v1/folders/{folder_id}/retry-failed`
+
+요청 본문은 없습니다. 폴더 안 문서의 **최신 버전**만 대상으로 하며, 제외 경로의 문서는 빠집니다.
+
+응답 `202`
+
+```json
+{
+  "folder_id": "9b1d2f64-...",
+  "reprocessing": [
+    { "document_id": "5d2e8c1a-...", "relative_path": "study/운영체제/프로세스.md", "version": 1, "status": "processing", "error_code": "AI_UNREACHABLE" }
+  ],
+  "reupload_required": [
+    { "document_id": "7a3f9b20-...", "relative_path": "study/네트워크.md", "version": 2, "status": "upload_failed", "error_code": "OBJECT_NOT_FOUND" }
+  ]
+}
+```
+
+| 응답 | 대상 상태 | 다음 처리 |
+| --- | --- | --- |
+| `reprocessing` | `processing_failed` | 서버가 `processing`으로 바꾸고, 응답 후 하나씩 다시 분석합니다. 결과는 폴더 내 문서 목록으로 확인합니다. |
+| `reupload_required` | `upload_failed`, `upload_pending` | 서버는 상태를 바꾸지 않습니다. 앱이 현재 파일로 문서 등록(`POST /api/v1/documents`)부터 다시 진행합니다. `upload_pending`은 업로드 중인 파일일 수 있으므로 앱이 처리 중인 파일은 건너뜁니다. |
+
+- `error_code`는 재시도 **전**의 실패 원인입니다.
+- 실패한 문서가 없으면 두 목록이 모두 비어 있습니다. 다시 요청해도 이미 `processing`인 문서는 중복해서 시작하지 않습니다.
+- 문서 등록 요청 자체가 실패한 파일은 서버에 기록이 없어 포함되지 않습니다. 앱이 기억한 실패 목록과 합쳐 처리해야 합니다.
+- 지원하지 않는 형식처럼 다시 해도 실패하는 문서를 구분하지 못해 함께 재시도합니다.
+- 없는 폴더, 다른 계정의 폴더, 연결 해제된 폴더는 `404`입니다. 분석 실패 문서가 있는데 AI 서버가 설정되지 않았으면 아무것도 바꾸지 않고 `503`을 반환합니다.
+
 ## 문서
 
 ### 처리 흐름
@@ -449,7 +481,7 @@ upload_pending → uploaded → processing → ready
 | `uploaded` | 업로드 확인됨, AI 서버 미설정 | AI 설정 후 `upload-complete`를 다시 보내면 분석 시작 |
 | `processing` | AI 분석 중 | 상태 조회 |
 | `ready` | 검색 가능 | 없음 |
-| `processing_failed` | 분석 실패 (`error_code` 참고) | `upload-complete`를 다시 보내면 재처리 |
+| `processing_failed` | 분석 실패 (`error_code` 참고) | `upload-complete`를 다시 보내면 재처리. 폴더 전체는 `retry-failed` |
 
 R2 업로드·다운로드 URL은 응답으로만 주고 DB나 로그에 남기지 않습니다. DB에는 `object_key`만 저장합니다.
 
