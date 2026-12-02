@@ -19,7 +19,19 @@ jobs:
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
           install -m 700 -d ~/.ssh
-          (umask 077; echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519)
+          # SSH_PRIVATE_KEY는 PEM 원문(여러 줄)과 base64 한 줄을 모두 받는다.
+          # 붙여 넣을 때 섞이는 \r과 앞뒤 공백은 지운다.
+          key=$(printf '%s' "$SSH_PRIVATE_KEY" | tr -d '\r')
+          (
+            umask 077
+            if printf '%s' "$key" | grep -q 'BEGIN OPENSSH PRIVATE KEY'; then
+              printf '%s\n' "$key" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' > ~/.ssh/id_ed25519
+            else
+              printf '%s' "$key" | tr -d ' \t\n' | base64 -d > ~/.ssh/id_ed25519
+            fi
+          ) || { echo "::error::SSH_PRIVATE_KEY를 읽지 못했습니다. base64 값이 잘렸는지 확인하세요."; exit 1; }
+          ssh-keygen -y -f ~/.ssh/id_ed25519 > /dev/null \
+            || { echo "::error::SSH_PRIVATE_KEY가 올바른 개인키가 아닙니다."; exit 1; }
           echo "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
 
           # shellcheck disable=SC2029
