@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": false,
+    "noImplicitAny": false,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "noEmitOnError": true,
+    "outDir": ".electron-build",
+    "rootDir": ".",
+    "types": ["node"],
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["main.ts", "preload.ts", "lib/**/*.ts", "types/**/*.d.ts"],
+  "exclude": ["node_modules", ".electron-build", "renderer", "src", "test"]
+}

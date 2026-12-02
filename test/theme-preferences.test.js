@@ -30,32 +30,30 @@ test('theme choice survives repeated application restarts (disk reload)', () => 
     assert.equal(loadTheme(dir), 'light');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
-test('all renderer windows share one theme and app UI contains accessible controls', () => {
+test('React workspace uses shared theme state and all renderer windows share Electron native theme', () => {
   const root = path.resolve(__dirname, '..');
-  const pages = ['workspace', 'auth', 'pet'];
-  for (const page of pages) {
-    const html = fs.readFileSync(path.join(root, 'renderer', page + '.html'), 'utf8');
-    assert.match(html, /dark-theme\.css/);
-    assert.match(html, /<script src="theme\.js"><\/script>/);
-    assert.match(html, new RegExp(`<script src="${page}\\.js"><\\/script>`));
+  for (const page of ['workspace', 'auth', 'pet']) {
+    const html=fs.readFileSync(path.join(root, 'renderer', `${page}-react.html`),'utf8');
+    assert.match(html,/dark-theme\.css/);
   }
-  const workspace = fs.readFileSync(path.join(root, 'renderer/workspace.html'), 'utf8');
-  assert.match(workspace, /id="theme-dark-toggle"[^>]+role="switch"/);
-  assert.match(workspace, /id="theme-quick-toggle"/);
-  const auth = fs.readFileSync(path.join(root, 'renderer/auth.html'), 'utf8');
-  assert.match(auth, /id="auth-theme-toggle"/);
-  const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
-  assert.match(main, /nativeTheme\.themeSource = selectedTheme/);
-  assert.match(main, /ipcMain\.handle\('koko:theme-get'/);
-  assert.match(main, /ipcMain\.handle\('koko:theme-set'/);
-  const petStyles = fs.readFileSync(path.join(root, 'renderer/dark-theme.css'), 'utf8');
-  assert.match(petStyles, /body:has\(#pet-surface\)\{background:transparent!important\}/);
+  const workspace=fs.readFileSync(path.join(root,'src/Workspace.tsx'),'utf8');
+  const pages=fs.readFileSync(path.join(root,'src/workspace/Pages.tsx'),'utf8');
+  assert.match(workspace,/w\.theme==='dark'/);
+  assert.match(workspace,/w\.toggleTheme\(\)/);
+  assert.match(pages,/role="switch"/);
+  const auth=fs.readFileSync(path.join(root,'src/Auth.tsx'),'utf8');
+  assert.match(auth,/toggleTheme/);
+  const main=fs.readFileSync(path.join(root,'main.ts'),'utf8');
+  assert.match(main,/nativeTheme\.themeSource = selectedTheme/);
+  assert.match(main,/ipcMain\.handle\('koko:theme-get'/);
+  assert.match(main,/ipcMain\.handle\('koko:theme-set'/);
+  assert.match(fs.readFileSync(path.join(root,'renderer/dark-theme.css'),'utf8'),/body:has\(#pet-surface\)\{background:transparent!important\}/);
 });
 
 // Regression: a missing Electron nativeTheme import crashes app.whenReady() at startup.
 test('Electron main imports nativeTheme before setting themeSource (startup regression)', () => {
-  const main = fs.readFileSync(path.resolve(__dirname, '..', 'main.js'), 'utf8');
-  const statement = main.match(/const\s*\{([^}]+)\}\s*=\s*require\(['"]electron['"]\)/);
+  const main = fs.readFileSync(path.resolve(__dirname, '..', 'main.ts'), 'utf8');
+  const statement = main.match(/import\s*\{([^}]+)\}\s*from\s*['"]electron['"]/);
   assert.ok(statement, 'Electron imports must be explicitly declared');
   const imported = statement[1].split(',').map(name => name.trim());
   assert.ok(imported.includes('nativeTheme'), 'nativeTheme must be imported from electron before use');

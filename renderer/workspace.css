@@ -86,3 +86,10 @@
 .notice-row{min-height:64px;padding:12px 4px}
 .notice-page-actions #notice-prev{margin-left:auto}
 @media(max-width:900px){.folder-empty{min-height:230px;padding:20px}.resume-upload{font-size:10px}}
+
+/* v0.8.2: search-result filename and Explorer-reveal affordance. */
+#page-search .search-result-file{display:block;width:100%;padding:0;border:0;background:transparent;color:var(--blue);text-align:left;font-size:13px;font-weight:800;line-height:1.55;overflow-wrap:anywhere}
+#page-search .search-result-file:not(:disabled){cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#page-search .search-result-file:disabled{cursor:not-allowed;opacity:.72;color:var(--ink)}
+#page-search .search-local-status{display:block;margin-top:6px;font-size:11px;color:var(--muted);line-height:1.5}
+#page-search .live-related-actions button:disabled{opacity:.42;cursor:not-allowed}
