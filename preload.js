@@ -3,9 +3,17 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('koko', Object.freeze({
   openEntry: () => ipcRenderer.invoke('koko:open-entry'),
   getAppMode: () => ipcRenderer.invoke('koko:get-app-mode'),
+  getTheme: () => ipcRenderer.invoke('koko:theme-get'),
+  setTheme: (theme) => ipcRenderer.invoke('koko:theme-set', theme),
+  onThemeChanged: (callback) => { const handler = (_event, theme) => callback(theme); ipcRenderer.on('koko:theme-updated', handler); return () => ipcRenderer.removeListener('koko:theme-updated', handler); },
   openWorkspace: () => ipcRenderer.invoke('koko:open-workspace'),
   closeWorkspace: () => ipcRenderer.invoke('koko:close-workspace'),
   minimizeWorkspace: () => ipcRenderer.invoke('koko:minimize-workspace'),
+  resolveDroppedFolderPaths: (files) => files.map(file => {try{return require('electron').webUtils.getPathForFile(file)}catch{return ''}}),
+  dropWorkspaceFolder: (paths) => ipcRenderer.invoke('koko:workspace-drop-folder', paths),
+  uploadSession: () => ipcRenderer.invoke('koko:workspace-upload-state'),
+  retryAllFailed: (folderId) => ipcRenderer.invoke('koko:workspace-retry-all',folderId),
+  retryLocalFailed: (input) => ipcRenderer.invoke('koko:workspace-retry-local',input),
   chooseWorkspaceFolder: () => ipcRenderer.invoke('koko:choose-workspace-folder'),
   workspaceConnection: () => ipcRenderer.invoke('koko:workspace-connection'),
   workspaceOverview: () => ipcRenderer.invoke('koko:workspace-overview'),
@@ -17,6 +25,8 @@ contextBridge.exposeInMainWorld('koko', Object.freeze({
   notificationDetail: (notificationId) => ipcRenderer.invoke('koko:workspace-notification-detail',notificationId),
   notificationRead: (notificationId) => ipcRenderer.invoke('koko:workspace-notification-read',notificationId),
   semanticSearch: (options) => ipcRenderer.invoke('koko:workspace-semantic-search',options),
+  revealNotificationDocument: (options) => ipcRenderer.invoke('koko:workspace-reveal-notification-document',options),
+  canOpenNotificationDocument: (options) => ipcRenderer.invoke('koko:workspace-can-open-notification-document',options),
   openNotificationDocument: (options) => ipcRenderer.invoke('koko:workspace-open-notification-document',options),
   syncStatus: () => ipcRenderer.invoke('koko:workspace-sync-status'),
   syncRescan: (folderId) => ipcRenderer.invoke('koko:workspace-sync-rescan',folderId),
@@ -41,6 +51,9 @@ contextBridge.exposeInMainWorld('koko', Object.freeze({
     ipcRenderer.on('koko:auth-state', handler);
     return () => ipcRenderer.removeListener('koko:auth-state', handler);
   },
+  petNotificationOpen: (id) => ipcRenderer.invoke('koko:pet-notice-open',id),
+  onPetNotification: (callback) => {const listener=(_event,item)=>callback(item);ipcRenderer.on('koko:pet-notification',listener);return ()=>ipcRenderer.removeListener('koko:pet-notification',listener);},
+  onOpenNotification: (callback) => {const listener=(_event,id)=>callback(id);ipcRenderer.on('koko:open-notification',listener);return ()=>ipcRenderer.removeListener('koko:open-notification',listener);},
   onPetMessage: (callback) => {
     const listener = (_event, message) => callback(message);
     ipcRenderer.on('koko:pet-message', listener);

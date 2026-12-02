@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, Tray, screen, ipcMain, nativeImage, safeStorage, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, screen, ipcMain, nativeImage, nativeTheme, safeStorage, shell, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ApiClient } = require('./lib/api-client');
@@ -13,6 +13,7 @@ const { pipeline } = require('node:stream/promises');
 const { Readable } = require('node:stream');
 const { entryDestination, shouldOpenAfterLogin } = require('./lib/entry-route');
 const { demoEnabled, petDestination, workspaceConnection } = require('./lib/demo-mode');
+const { loadTheme, saveTheme, normalizeTheme } = require('./lib/theme-preferences');
 const DEMO_MODE = demoEnabled({ isPackaged: app.isPackaged, argv: process.argv });
 
 const APP_ICON = path.join(__dirname, 'assets', 'koko-icon.png');
@@ -27,10 +28,62 @@ let auth;
 let configFile;
 let bootPromise;
 let historyFile;
+let selectedTheme = 'light';
 let hasAuthenticatedBefore = false;
 let selectedScan = null;
 let latestFolderId = null;
 let isUploading = false;
+let uploadSession={running:false,progress:null,result:null,error:null,startedAt:null,finishedAt:null};
+let activeUploadScope=null;
+let pendingOpenNoticeId=null;
+let notificationWatch=null;
+let knownNotices=new Set();
+let notificationWatchUntil=0;
+function publishUploadProgress(state){
+  uploadSession.progress=state;
+  if(workspaceWindow && !workspaceWindow.isDestroyed())workspaceWindow.webContents.send('koko:document-progress',state);
+}
+function failureFile(){return path.join(app.getPath('userData'),'koko-upload-failures-'+crypto.createHash('sha256').update(accountScope()).digest('hex').slice(0,24)+'.json');}
+async function storeFailureList(failures,folderId=latestFolderId){
+  if(!folderId)return;
+  const file=failureFile(),temp=file+'.tmp-'+crypto.randomBytes(4).toString('hex');
+  let previous={};try{previous=JSON.parse(await fs.promises.readFile(file,'utf8'))}catch{}
+  const folders=previous.folders&&typeof previous.folders==='object'?previous.folders:{};
+  const cleaned=failures.map(f=>({relative_path:f.relative_path,error:String(f.error||'').slice(0,250),stage:f.stage||'register',status:f.status||'upload_failed',error_code:f.error_code||null,document_id:f.document_id||null,version:f.version||null,retryable:f.retryable!==false}));
+  folders[folderId]=cleaned;
+  try{await fs.promises.writeFile(temp,JSON.stringify({version:2,lastFolderId:folderId,folders}),{mode:0o600});await fs.promises.rename(temp,file);}finally{await fs.promises.rm(temp,{force:true}).catch(()=>{});}
+}
+async function loadFailureList(folderId=latestFolderId||restoreLastFolderId()){
+  try{
+    const data=JSON.parse(await fs.promises.readFile(failureFile(),'utf8'));
+    if(data.version===2){const key=folderId||data.lastFolderId;return {folderId:key,failures:data.folders?.[key]||[]};}
+    return {folderId:data.folderId,failures:data.folderId===folderId?data.failures||[]:[]};
+  }catch{return {folderId:folderId||null,failures:[]};}
+}
+function stopNoticeWatch(){if(notificationWatch)clearInterval(notificationWatch);notificationWatch=null;notificationWatchUntil=0;knownNotices.clear();}
+async function pollUploadNotices(){
+ if(DEMO_MODE||!auth?.user||Date.now()>notificationWatchUntil){stopNoticeWatch();return;}
+ try{
+  const data=await deviceService().listNotifications({limit:20,offset:0,unreadOnly:true});
+  const deviceId=await deviceService().storedDeviceId();
+  for(const n of data.notifications){
+    if(knownNotices.has(n.notification_id))continue;
+    knownNotices.add(n.notification_id);
+    if(!n.created_at||new Date(n.created_at).getTime()<uploadSession.startedAt)continue;
+    if(n.source_device_id && n.source_device_id!==deviceId)continue;
+    if(petWindow&&!petWindow.isDestroyed())petWindow.webContents.send('koko:pet-notification',{id:n.notification_id,title:n.title,description:'업로드한 문서와 비슷한 기록이 있어요.'});
+  }
+ }catch{/* Notifications are best-effort; do not interrupt file uploads. */}
+}
+async function watchUploadNotices(){
+ stopNoticeWatch();
+ if(DEMO_MODE||!auth?.user)return;
+ // Seed existing IDs first so old unread notifications never become new upload popups.
+ try{const data=await deviceService().listNotifications({limit:100,offset:0,unreadOnly:true});knownNotices=new Set(data.notifications.map(n=>n.notification_id));}catch{return;}
+ notificationWatchUntil=Date.now()+30*60*1000;
+ notificationWatch=setInterval(()=>{void pollUploadNotices()},15000);notificationWatch.unref?.();
+}
+
 let folderRegistryPath;
 let interactiveLoginPending = false;
 let autoSync = null;
@@ -43,7 +96,7 @@ const accountScope = () => [apiUrl, auth?.user?.provider, auth?.user?.id].join('
 const deviceService = (onProgress = () => {}) => new DocumentService({
   baseUrl: apiUrl, accessToken: auth.access,
   getAccessToken: async () => { if (Date.now() > auth.expiresAt - 30000) await auth.refreshSession(); return auth.access; },
-  userData: app.getPath('userData'), accountKey: accountScope(), onProgress
+  userData: app.getPath('userData'), accountKey: accountScope(), refreshAccessToken: async()=>auth.refreshSession(), onProgress
 });
 const lastFolderFilename = () => path.join(app.getPath('userData'),'koko-last-folder-' + crypto.createHash('sha256').update(accountScope()).digest('hex').slice(0,20) + '.json');
 
@@ -168,6 +221,7 @@ function createWorkspaceWindow() {
   });
   secureWindow(workspaceWindow);
   workspaceWindow.loadFile(path.join(__dirname, 'renderer', 'workspace.html'));
+  workspaceWindow.webContents.on('did-finish-load',()=>{if(pendingOpenNoticeId){workspaceWindow.webContents.send('koko:open-notification',pendingOpenNoticeId);pendingOpenNoticeId=null;}});
   workspaceWindow.once('ready-to-show', () => workspaceWindow?.show());
   workspaceWindow.on('closed', () => { workspaceWindow = null; });
   return workspaceWindow;
@@ -192,6 +246,7 @@ function showPetMenu() {
     { label: '코코 열기', click: () => { void openKokoFromPet(); } },
     { label: DEMO_MODE ? '개발용 시연 중 · 로그인 없음' : '로그인 및 계정 관리', enabled: !DEMO_MODE, click: createAuthWindow },
     { label: '작업실 열기', click: () => { void openKokoFromPet(); } },
+    { label: selectedTheme === 'dark' ? '라이트모드 켜기' : '다크모드 켜기', click: () => { try { updateTheme(selectedTheme === 'dark' ? 'light' : 'dark'); } catch (e) { dialog.showErrorBox('테마 저장 실패', e.message); } } },
     { type: 'separator' },
     { label: '로그인 취소', enabled: !!auth?.pending, click: () => { interactiveLoginPending = false; auth.cancel(); } },
     { label: '로그아웃', enabled: !!auth?.user, click: () => { interactiveLoginPending = false; void auth.logout(); } },
@@ -207,13 +262,64 @@ function createTray() {
     { label: '코코 표시', click: () => createPetWindow().show() },
     { label: DEMO_MODE ? '개발용 시연 중 · 서버 미연결' : '로그인 및 계정 관리', enabled: !DEMO_MODE, click: createAuthWindow },
     { label: '작업실 열기', click: () => { void openKokoFromPet(); } },
+    { label: selectedTheme === 'dark' ? '라이트모드 켜기' : '다크모드 켜기', click: () => { try { updateTheme(selectedTheme === 'dark' ? 'light' : 'dark'); } catch (e) { dialog.showErrorBox('테마 저장 실패', e.message); } } },
     { label: '종료', click: () => app.quit() }
   ]));
 }
 function checkSender(event) {
   return !!authWindow && !authWindow.isDestroyed() && event.sender === authWindow.webContents;
 }
+async function canOpenNotificationLocal(input){
+  const documentId=requireUuid(input?.documentId,'문서 ID'),version=requireVersion(input?.version);
+  const service=deviceService(),deviceId=await service.storedDeviceId();
+  if(!deviceId)return {available:false,reason:'현재 기기 등록 정보 없음'};
+  const downloaded=recentlyDownloaded.get(documentId+'|'+version);
+  if(downloaded){try{const doc=await service.getDocument(documentId);const row=(doc.versions||[]).find(v=>v.version===version);if(row?.sha256&&fs.lstatSync(downloaded).isFile()&&(await sha256File(downloaded)).toLowerCase()===row.sha256.toLowerCase())return {available:true,file:downloaded};}catch{}}
+  let location;
+  try{location=await service.getLocation(documentId,deviceId);}catch(e){if(e.status===404)return {available:false,reason:'현재 기기에 해당 파일 없음'};throw e;}
+  if(!location?.local_path||location.version!==version)return {available:false,reason:'현재 기기의 파일 버전 불일치'};
+  const approved=[selectedScan?.root,...(autoSync?[...autoSync.records.values()].map(r=>r.root):[])].filter(Boolean);
+  for(const root of approved){
+    const relative=path.relative(path.resolve(root),path.resolve(location.local_path));
+    if(!relative||relative.startsWith('..')||path.isAbsolute(relative))continue;
+    try{
+      const file=safeFilePath(root,relative.split(path.sep).join('/'));
+      const doc=await service.getDocument(documentId);
+      const latest=(doc.versions||[]).find(x=>x.version===version);
+      if(latest?.sha256&&(await sha256File(file.abs)).toLowerCase()===latest.sha256.toLowerCase())return {available:true,file:file.abs};
+    }catch{}
+  }
+  return {available:false,reason:'현재 PC에 검증된 원본 파일 없음'};
+}
+function publishTheme(theme) {
+  for (const window of [workspaceWindow, authWindow, petWindow]) {
+    if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) {
+      window.webContents.send('koko:theme-updated', theme);
+    }
+  }
+}
+function checkThemeSender(event) {
+  return [workspaceWindow, authWindow, petWindow].some(window =>
+    window && !window.isDestroyed() && event.sender === window.webContents);
+}
+function updateTheme(theme) {
+  const nextTheme = normalizeTheme(theme);
+  saveTheme(app.getPath('userData'), nextTheme);
+  selectedTheme = nextTheme;
+  nativeTheme.themeSource = selectedTheme;
+  publishTheme(selectedTheme);
+  return selectedTheme;
+}
 function registerIpc() {
+  ipcMain.handle('koko:theme-get', (event) => {
+    if (!checkThemeSender(event)) throw new Error('허용되지 않은 요청입니다.');
+    return selectedTheme;
+  });
+  ipcMain.handle('koko:theme-set', (event, next) => {
+    if (!checkThemeSender(event)) throw new Error('허용되지 않은 요청입니다.');
+    if (next !== 'light' && next !== 'dark') throw new Error('올바르지 않은 테마입니다.');
+    return updateTheme(next);
+  });
   ipcMain.handle('koko:get-app-mode', () => ({ demoMode: DEMO_MODE, canUseBackend: !DEMO_MODE }));
   ipcMain.handle('koko:open-entry', async (event) => {
     if (event.sender !== petWindow?.webContents) throw new Error('허용되지 않은 요청입니다.');
@@ -250,11 +356,32 @@ function registerIpc() {
       try {
         await auth.fetchUser();
         const info=await deviceService().getFolder(match.folderId);
-        existingExclusions=Array.isArray(info.excluded_paths)?info.excluded_paths:[];
+        if(!Array.isArray(info.excluded_paths))throw Error('서버가 제외 설정을 반환하지 않았습니다.');
+        existingExclusions=info.excluded_paths;
         latestFolderId=match.folderId;
-      } catch(e) {exclusionsWarning='이전 제외 설정을 불러오지 못했습니다: '+e.message;}
+      } catch(e) {if(e.status===404){exclusionsWarning=null;latestFolderId=null;}else exclusionsWarning='이전 제외 설정을 불러오지 못했습니다: '+e.message;}
     }
-    return { path: scan.root, tree: scan.tree, truncated: scan.truncated, count: scan.count, excludedPaths:existingExclusions, exclusionsWarning };
+    selectedScan.confirmedServerExclusions=match?.folderId&&!exclusionsWarning&&latestFolderId?existingExclusions:null;selectedScan.exclusionsWarning=exclusionsWarning;
+    return { path: scan.root, tree: scan.tree, truncated: scan.truncated, count: scan.count, excludedPaths:existingExclusions, exclusionsWarning }; 
+  });
+  ipcMain.handle('koko:workspace-drop-folder', async (event, paths) => {
+    if(!checkWorkspaceSender(event)||!Array.isArray(paths))throw Error('허용되지 않은 요청입니다.');
+    if(paths.length!==1)throw Error('폴더는 한 번에 하나만 추가할 수 있습니다.');
+    const chosen=paths[0];if(typeof chosen!=='string'||!path.isAbsolute(chosen))throw Error('올바른 폴더 경로가 아닙니다.');
+    const info=fs.lstatSync(chosen);if(!info.isDirectory()||info.isSymbolicLink())throw Error('폴더만 추가할 수 있습니다.');
+    const scan=scanFolder(chosen,{limit:5000,maxDepth:12});
+    // Reuse the same parent/child duplicate guard as the native folder chooser.
+    const account=String(auth?.user?.provider)+':'+String(auth?.user?.id);
+    let registry=[];try{registry=JSON.parse(fs.readFileSync(folderRegistryPath,'utf8'));}catch{}
+    if(!Array.isArray(registry))registry=[];
+    const related=registry.filter(x=>x.account===account&&(!x.apiOrigin||x.apiOrigin===apiUrl));
+    const norm=p=>path.resolve(p).toLowerCase();
+    if(related.some(x=>norm(x.path)!==norm(scan.root)&&(norm(x.path).startsWith(norm(scan.root)+path.sep)||norm(scan.root).startsWith(norm(x.path)+path.sep))))throw Error('이미 등록된 상위·하위 폴더와 중복됩니다.');
+    let excludedPaths=[],exclusionsWarning=null;selectedScan=scan;latestFolderId=null;
+    const match=related.find(x=>norm(x.path)===norm(scan.root));
+    if(match?.folderId&&!DEMO_MODE){try{const info=await deviceService().getFolder(match.folderId);if(!Array.isArray(info.excluded_paths))throw Error('제외 경로 응답 누락');excludedPaths=info.excluded_paths;latestFolderId=match.folderId;}catch(e){if(e.status!==404)exclusionsWarning='이전 제외 설정을 불러오지 못했습니다: '+e.message;}}
+    selectedScan.confirmedServerExclusions=match?.folderId&&!exclusionsWarning&&latestFolderId?excludedPaths:null;selectedScan.exclusionsWarning=exclusionsWarning;
+    return {path:scan.root,tree:scan.tree,truncated:scan.truncated,count:scan.count,excludedPaths,exclusionsWarning};
   });
   ipcMain.handle('koko:workspace-connection', async (event) => {
     if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
@@ -299,6 +426,16 @@ function registerIpc() {
   ipcMain.handle('koko:workspace-semantic-search', async (event, input) => {
     if (!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user) throw Error('실제 로그인 후 AI 검색을 사용할 수 있습니다.');
     return deviceService().searchDocuments(input?.query,input?.topK??10);
+  });
+  ipcMain.handle('koko:workspace-can-open-notification-document',async(event,input)=>{
+    if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('로그인이 필요합니다.');
+    const check=await canOpenNotificationLocal(input);return {available:check.available,reason:check.reason||null};
+  });
+  ipcMain.handle('koko:workspace-reveal-notification-document',async(event,input)=>{
+    if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('로그인이 필요합니다.');
+    const check=await canOpenNotificationLocal(input);
+    if(!check.available)return {opened:false,reason:check.reason||'현재 기기 파일 없음'};
+    shell.showItemInFolder(check.file);return {opened:true};
   });
   ipcMain.handle('koko:workspace-open-notification-document', async (event, input) => {
     if (!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user) throw Error('로그인이 필요합니다.');
@@ -369,13 +506,14 @@ function registerIpc() {
     if (DEMO_MODE) throw new Error('개발용 시연 모드에서는 실제 업로드를 수행하지 않습니다.');
     if (isUploading) throw new Error('이미 업로드가 진행 중입니다.');
     if (!selectedScan || !payload || payload.path !== selectedScan.root) throw new Error('폴더 선택을 다시 확인해 주세요.');
+    if(selectedScan.exclusionsWarning)throw Error('기존 폴더의 제외 설정을 불러오지 못했습니다. 다시 선택해 주세요.');
     if (selectedScan.truncated) throw new Error('파일이 너무 많거나 깊어 전체 목록을 확인할 수 없습니다. 더 작은 폴더를 선택해 주세요.');
     if (!auth?.user || !apiUrl) throw new Error('실제 업로드는 백엔드 서버 설정과 소셜 로그인이 필요합니다.');
     const confirm = await dialog.showMessageBox(workspaceWindow, {
-      type:'warning', buttons:['취소','이번에만 업로드','업로드 + 이 폴더 자동 동기화'], defaultId:0, cancelId:0,
+      type:'warning', buttons:['취소','이번에만 업로드','업로드 + 수정·삭제 자동 동기화'], defaultId:0, cancelId:0,
       title:'원본 문서 클라우드 업로드 동의',
       message:'선택한 파일을 클라우드 저장소(R2)에 업로드합니다.',
-      detail:'자동 동기화를 허용하면 이후 파일 추가·수정과 재시작 후 변경분도 서버로 전송합니다. 파일 삭제·이동은 서버 원본을 자동 삭제하지 않습니다. 동기화는 설정에서 언제든 중지할 수 있습니다.'
+      detail:'자동 동기화 동의를 선택하면 파일 추가·수정 및 실제 삭제를 감지해 클라우드에도 반영합니다. 영구 삭제는 다른 기기에도 영향을 줍니다. 외장 디스크 분리·접근 오류는 삭제로 보지 않습니다. 동기화는 설정에서 중지할 수 있습니다.'
     });
     if (confirm.response === 0) return {cancelled:true};
     const autoSyncOptIn = confirm.response === 2;
@@ -384,13 +522,18 @@ function registerIpc() {
     const pausedSyncIds=autoSync?[...autoSync.records.values()].filter(r=>path.resolve(r.root)===path.resolve(selectedScan.root)).map(r=>r.folderId):[];
     for(const id of pausedSyncIds)autoSync.stopOne(id);
     isUploading=true;
+    activeUploadScope=accountScope();
+    uploadSession={running:true,progress:{stage:'device',sent:0,selected:selectedScan.count},result:null,error:null,startedAt:Date.now(),finishedAt:null};
+    publishUploadProgress(uploadSession.progress);
+    void watchUploadNotices();
     try {
       await auth.fetchUser(); // refresh access token when necessary
-      const service=deviceService(state => { if (workspaceWindow && !workspaceWindow.isDestroyed()) workspaceWindow.webContents.send('koko:document-progress',state); });
+      const service=deviceService(publishUploadProgress);
       const deviceName=typeof payload.deviceName==='string'?payload.deviceName.trim():'';
       if(!deviceName || deviceName.length>64)throw Error('PC 이름을 1~64자로 입력해 주세요.');
-      const result = await service.run({root:selectedScan.root, tree:selectedScan.tree,exclusions:Array.isArray(payload.exclusions)?payload.exclusions:[],deviceName});
+      const result = await service.run({root:selectedScan.root, tree:selectedScan.tree,exclusions:Array.isArray(payload.exclusions)?payload.exclusions:[],deviceName,confirmedServerExclusions:selectedScan.confirmedServerExclusions??null});
       latestFolderId=result.folderId;
+      await storeFailureList(result.uploadErrors||[]);
       knownLastFolderId=result.folderId;
       try { fs.writeFileSync(lastFolderFilename(),JSON.stringify({folderId:result.folderId}),{mode:0o600}); } catch { result.lastFolderWarning='마지막 폴더 정보를 저장하지 못했습니다.'; }
       let registry=[];try{registry=JSON.parse(fs.readFileSync(folderRegistryPath,'utf8'));if(!Array.isArray(registry))registry=[];}catch{}
@@ -404,7 +547,7 @@ function registerIpc() {
           if (!manager)throw Error('동기화 관리자를 시작할 수 없습니다.');
           await manager.enable({root:selectedScan.root,folderId:result.folderId,deviceId:result.deviceId,
             deviceName,exclusions:Array.isArray(payload.exclusions)?payload.exclusions:[],
-            successful:result.successful||[],failed:result.uploadErrors||[]});
+            successful:result.successful||[],failed:result.uploadErrors||[],deleteConsent:true});
           result.autoSyncEnabled=true;
         } catch(error) {result.autoSyncWarning='파일은 전송됐지만 자동 동기화 설정 저장에 실패했습니다: '+String(error.message||error).slice(0,170);}
       } else {
@@ -413,11 +556,90 @@ function registerIpc() {
         if(manager?.records.has(result.folderId))await manager.disable(result.folderId);
         result.autoSyncEnabled=false;
       }
+      uploadSession.running=false;uploadSession.result=result;uploadSession.finishedAt=Date.now();
+      publishUploadProgress({stage:'analysis',selected:result.selected,sent:result.sent,failed:result.uploadErrors?.length||0});
       return result;
-    }finally{
+    }catch(e){uploadSession.running=false;uploadSession.error=String(e?.message||e).slice(0,220);uploadSession.finishedAt=Date.now();throw e;}
+    finally{
       isUploading=false;
       for(const id of pausedSyncIds)if(autoSync?.records.has(id))autoSync.startOne(id);
     }
+  });
+  ipcMain.handle('koko:workspace-upload-state',async event=>{
+    if(!checkWorkspaceSender(event))throw Error('허용되지 않은 요청입니다.');
+    const saved=DEMO_MODE?{folderId:null,failures:[]}:await loadFailureList();
+    return {...uploadSession,uploadErrors:saved.failures,failedFolderId:saved.folderId};
+  });
+  ipcMain.handle('koko:workspace-retry-all',async(event,folderId)=>{
+    if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('로그인이 필요합니다.');
+    if(isUploading)throw Error('현재 파일 업로드가 진행 중입니다.');
+    requireUuid(folderId,'폴더 ID');
+    const service=deviceService(publishUploadProgress);
+    let response;
+    try{response=await service.retryFailed(folderId);}catch(e){if(e.status===404)throw Error('서버에 전체 재시도 API가 없습니다. 최신 backend/docs/API.md를 확인하세요.');throw e;}
+    let registry=[];try{registry=JSON.parse(fs.readFileSync(folderRegistryPath,'utf8'));}catch{}
+    const account=String(auth.user.provider)+':'+String(auth.user.id);
+    const entry=Array.isArray(registry)?registry.find(x=>x.account===account&&x.apiOrigin===apiUrl&&x.folderId===folderId):null;
+    const failures=(await loadFailureList(folderId)).failures||[];
+    const docs=await service.listDocuments(folderId);
+    const map=new Map(docs.map(x=>[x.document_id||x.id,x.relative_path]));
+    const candidates=new Map();
+    const unresolved=[];
+    for(const item of response.reupload_required){
+      const rel=typeof item==='string'?(map.get(item)||item):item?.relative_path||map.get(item?.document_id);
+      if(rel)candidates.set(rel,{relative_path:rel});
+      else unresolved.push({relative_path:'(경로 확인 필요)',error:'재업로드 대상에 문서 경로 또는 ID가 없습니다. 최신 API 명세를 확인하세요.',stage:'register',retryable:false});
+    }
+    const serverReprocessing=new Set(response.reprocessing.map(x=>x?.document_id||x));
+    const localCompletion=[];
+    for(const error of failures){
+      if(error.retryable===false)continue;
+      if(['register','put','hash','validation'].includes(error.stage))candidates.set(error.relative_path,error);
+      else if(['complete','analysis'].includes(error.stage)&&error.document_id&&!serverReprocessing.has(error.document_id))localCompletion.push(error);
+    }
+    const failed=[...unresolved],completed=[];
+    for(const error of localCompletion){
+      try{
+        const result=await service.retryProcessing(error.document_id,error.version);
+        if(!['uploaded','processing','ready'].includes(result?.status))throw Error('재분석 결과 실패: '+result?.status);
+        completed.push({relative_path:error.relative_path,status:result.status});
+      }catch(e){failed.push({...error,error:String(e.message||e).slice(0,180)});}
+    }
+    for(const [relative,entryFailure] of candidates){
+      try{
+        if(!entry)throw Error('등록된 로컬 폴더가 없어 원본을 찾을 수 없습니다.');
+        const exclusions=await service.getFolder(folderId);
+        const {isExcluded,cleanRelative}=require('./lib/document-service');
+        const rel=cleanRelative(relative);
+        if(isExcluded(rel,exclusions.excluded_paths||[]))continue;
+        safeFilePath(entry.path,rel);
+        const deviceId=await service.ensureDevice();
+        const result=await service.uploadOne({root:entry.path,relative:rel,folderId,deviceId});
+        completed.push({relative_path:rel,status:result.status});
+      }catch(e){failed.push({relative_path:relative,error:String(e.message||e),stage:e.stage||entryFailure.stage||'register',document_id:e.document_id||null,version:e.version||null,status:e.statusValue||'upload_failed',retryable:e.status!==413&&e.status!==422});}
+    }
+    const completedNames=new Set(completed.map(x=>x.relative_path));
+    const remain=failures.filter(x=>!completedNames.has(x.relative_path)&&!candidates.has(x.relative_path)&&!localCompletion.includes(x));
+    await storeFailureList([...remain,...failed],folderId);
+    return {reprocessing:response.reprocessing,reupload_required:response.reupload_required,completed,failed};
+  });
+  ipcMain.handle('koko:workspace-retry-local',async(event,input)=>{
+    if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('로그인이 필요합니다.');
+    const folderId=requireUuid(input?.folderId,'폴더 ID');
+    const failures=(await loadFailureList(folderId)).failures||[];
+    const target=failures.find(f=>f.relative_path===input?.relativePath);
+    if(!target)throw Error('재시도할 로컬 실패 기록이 없습니다.');
+    if(!target.retryable)throw Error('파일 또는 입력 오류가 해결되어야 재시도할 수 있습니다.');
+    let registry=[];try{registry=JSON.parse(fs.readFileSync(folderRegistryPath,'utf8'));}catch{}
+    const account=String(auth.user.provider)+':'+String(auth.user.id);
+    const entry=Array.isArray(registry)?registry.find(x=>x.account===account&&x.apiOrigin===apiUrl&&x.folderId===folderId):null;
+    if(!entry)throw Error('원본 폴더의 경로가 없어 다시 시도할 수 없습니다.');
+    const service=deviceService();let result;
+    if(['complete','analysis'].includes(target.stage)&&target.document_id&&Number.isInteger(target.version))result=await service.retryProcessing(target.document_id,target.version);
+    else{const exclusions=await service.getFolder(folderId);const {isExcluded}=require('./lib/document-service');if(isExcluded(target.relative_path,exclusions.excluded_paths||[]))throw Error('제외된 파일입니다.');result=await service.uploadOne({root:entry.path,relative:target.relative_path,folderId,deviceId:await service.ensureDevice()});}
+    if(!['uploaded','processing','ready'].includes(result?.status))throw Error('서버가 재시도 실패 상태를 반환했습니다.');
+    await storeFailureList(failures.filter(x=>x!==target),folderId);
+    return {result};
   });
   ipcMain.handle('koko:workspace-status', async (event) => {
     if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
@@ -469,7 +691,7 @@ function registerIpc() {
     if(status==='processing_failed'){
       const version=detail.latest_version||latest.version||row.latest_version||row.version;
       if(!Number.isInteger(Number(version))||Number(version)<1)throw Error('서버가 문서 버전 정보를 반환하지 않아 재분석을 시작할 수 없습니다.');
-      return {mode:'reprocess',result:await service.retryProcessing(documentId,version)};
+      const retried=await service.retryProcessing(documentId,version);if(!['uploaded','processing','ready'].includes(retried?.status))throw Error('재분석 요청이 실패 상태를 반환했습니다: '+retried?.status);return {mode:'reprocess',result:retried};
     }
     const relative=String(row.relative_path||'');
     let registry=[];try{registry=JSON.parse(fs.readFileSync(folderRegistryPath,'utf8'));}catch{}
@@ -527,7 +749,7 @@ function registerIpc() {
   ipcMain.handle('koko:logout', async (event) => {
     if (!checkSender(event)) throw new Error('허용되지 않은 요청입니다.');
     interactiveLoginPending = false;
-    stopAutoSync();recentlyDownloaded.clear();knownLastFolderId=null;latestFolderId=null;selectedScan=null;
+    stopAutoSync();stopNoticeWatch();uploadSession={running:false,progress:null,result:null,error:null,startedAt:null,finishedAt:null};recentlyDownloaded.clear();knownLastFolderId=null;latestFolderId=null;selectedScan=null;
     return auth.logout();
   });
   ipcMain.handle('koko:refresh-profile', async (event) => {
@@ -541,6 +763,14 @@ function registerIpc() {
     const dy = Number.isFinite(delta.y) ? Math.max(-100, Math.min(100, delta.y)) : 0;
     petWindow.setPosition(Math.round(x + dx), Math.round(y + dy));
   });
+  ipcMain.handle('koko:pet-notice-open',async(event,id)=>{
+    if(event.sender!==petWindow?.webContents||DEMO_MODE||!auth?.user)throw Error('알림 접근 권한이 없습니다.');
+    requireUuid(id,'알림 ID');createWorkspaceWindow();
+    const data=await deviceService().getNotification(id); // validate ownership before navigation
+    pendingOpenNoticeId=data.notification_id;
+    if(!workspaceWindow.webContents.isLoading()){workspaceWindow.webContents.send('koko:open-notification',pendingOpenNoticeId);pendingOpenNoticeId=null;}
+    return true;
+  });
   ipcMain.on('koko:pet-menu', (event) => { if (event.sender === petWindow?.webContents) showPetMenu(); });
 }
 
@@ -550,6 +780,8 @@ else {
   app.on('second-instance', () => { createPetWindow().show(); petWindow?.focus(); });
   app.whenReady().then(async () => {
     const userData = app.getPath('userData');
+    selectedTheme = loadTheme(userData);
+    nativeTheme.themeSource = selectedTheme;
     configFile = path.join(userData, 'koko-api-config.json');
     historyFile = path.join(userData, 'koko-onboarding-ui.json');
     folderRegistryPath = path.join(userData, 'koko-folders.json');
@@ -590,6 +822,6 @@ else {
     await bootPromise;
   }).catch((error) => { console.error('[KOKO] 초기화 실패:', error?.message); });
   app.on('activate', () => { if (app.isReady()) createPetWindow().show(); });
-  app.on('before-quit', () => { stopAutoSync(); auth?.cancel(true); });
+  app.on('before-quit', () => { stopNoticeWatch();stopAutoSync(); auth?.cancel(true); });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin' && !tray) app.quit(); });
 }

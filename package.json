@@ -1,9 +1,9 @@
 {
   "name": "koko-desktop-pet",
   "productName": "코코 KOKO",
-  "version": "0.6.0",
+  "version": "0.7.2",
   "private": true,
-  "description": "KOKO Electron pet + live FastAPI/R2 integration with offline UI demo",
+  "description": "KOKO Electron pet + upload retry, AI notifications, and synchronized light/dark UI themes",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

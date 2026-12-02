@@ -66,3 +66,23 @@
 .live-related-actions button:disabled{opacity:.45}
 .live-results-status{color:var(--muted);padding:12px 16px}
 @media (max-width:980px){.live-related-item{flex-direction:column}.notice-page-actions{justify-content:flex-start}.notice-page-actions #notice-page-status{flex:1 0 100%}}
+
+/* v0.7 — empty-first folder UI, resumable processing and compact notification list. */
+[hidden]{display:none!important}
+.resume-upload{display:block;width:100%;background:#e2f3ed;color:#226f63;border:1px solid #b3d9cf;border-radius:10px;padding:10px 7px;font-size:11px;font-weight:750;margin-bottom:12px;cursor:pointer;text-align:center}
+.resume-upload:hover{background:#d2eee5}
+.folder-empty{min-height:345px;border:2px dashed #b9d4e4;background:#f8fcfe;border-radius:20px;padding:62px 25px;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;gap:12px;color:#315d7d}
+.folder-empty.drag-over{background:#e9f8ff;border-color:#3a83b4}
+.folder-empty-icon{font-size:52px;font-weight:300}
+.folder-empty h2{font-size:20px;margin:0;color:#284763}
+.folder-empty p{font-size:13px;margin:0;color:#7290a7}
+.folder-empty small{font-size:11px;color:#6b869f;margin-top:4px}
+.process-tree-folder{display:flex;align-items:center;gap:9px;margin:10px 0 4px;font-size:12px;font-weight:800;color:#30628d;border-bottom:1px solid #e1ecf5;padding-bottom:5px}
+.process-tree-file{font-size:11px;color:#536f89;display:flex;gap:10px;padding:5px 10px 5px 28px;justify-content:space-between}
+.process-tree-file em{font-style:normal;color:#2b7c69}
+.result-folder-label{width:100%;flex-basis:100%;padding:11px 8px 5px;font-size:12px;color:#275b80;background:#f2f8fc;border-radius:7px;margin-top:8px}
+#retry-all{border-color:#b48b63;color:#8b5b2a}
+.notice-text small{display:none!important}
+.notice-row{min-height:64px;padding:12px 4px}
+.notice-page-actions #notice-prev{margin-left:auto}
+@media(max-width:900px){.folder-empty{min-height:230px;padding:20px}.resume-upload{font-size:10px}}
