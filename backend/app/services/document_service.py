@@ -228,8 +228,14 @@ def process_version(settings: Settings, document_version_id: UUID) -> None:
 
     try:
         with connect(settings) as db:
+            # chunks.user_id는 폴더 소유자다. 사용자별 유사 문서 비교에서 조인 없이 거르려고 함께 저장한다.
             current = db.execute("""
-                SELECT status FROM document_versions WHERE document_version_id = %s FOR UPDATE
+                SELECT v.status, f.user_id
+                FROM document_versions v
+                JOIN documents d USING (document_id)
+                JOIN folders f ON f.folder_id = d.folder_id
+                WHERE v.document_version_id = %s
+                FOR UPDATE OF v
                 """, (document_version_id,)).fetchone()
             if current is None or current["status"] != "processing":
                 return
@@ -237,9 +243,10 @@ def process_version(settings: Settings, document_version_id: UUID) -> None:
             db.execute("DELETE FROM chunks WHERE document_version_id = %s", (document_version_id,))
             with db.cursor() as cursor:
                 cursor.executemany("""
-                    INSERT INTO chunks (document_version_id, chunk_index, chunk_text, embedding)
-                    VALUES (%s, %s, %s, %s::vector)
-                    """, [(document_version_id, index, text, vector) for index, text, vector in result.chunks])
+                    INSERT INTO chunks (document_version_id, user_id, chunk_index, chunk_text, embedding)
+                    VALUES (%s, %s, %s, %s, %s::vector)
+                    """, [(document_version_id, current["user_id"], index, text, vector)
+                          for index, text, vector in result.chunks])
             db.execute("""
                 UPDATE document_versions SET status = 'ready', error_code = NULL,
                     embedding_model = %s, embedding_dim = %s, processed_at = clock_timestamp()
