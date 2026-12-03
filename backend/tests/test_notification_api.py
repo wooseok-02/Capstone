@@ -56,7 +56,10 @@ class NotificationApiTest(NotificationDatabaseFixture):
         other_related = self._create_version(other_folder, "다른 회원의 관련 문서.md")
         create_notification(self.db, other_user, self._sample_result(
             source_document_version_id=other_source,
-            related_documents=[RelatedDocumentResult(related_document_version_id=other_related, connection_reason="관련 내용")],
+            related_documents=[RelatedDocumentResult(
+                related_document_version_id=other_related, connection_reason="관련 내용",
+                source_excerpt="다른 회원의 기준 문서 구절", related_excerpt="다른 회원의 관련 문서 구절",
+            )],
         ))
 
         data = self._list()
@@ -64,14 +67,15 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual((data["total_count"], data["unread_count"]), (1, 1))
         [item] = data["notifications"]
         self.assertEqual(set(item), {
-            "notification_id", "title", "message", "source_device_id", "created_at", "is_read", "related_document_count",
+            "notification_id", "title", "bubble_message", "source_device_id", "created_at", "is_read",
+            "related_document_count",
         })
         self.assertEqual(item["notification_id"], str(own_id))
         self.assertEqual(item["related_document_count"], 1)
         self.assertFalse(item["is_read"])
         self.assertIsNone(item["source_device_id"])
 
-    def test_list_and_detail_generate_copy_from_the_current_source_document_name(self):
+    def test_list_and_detail_return_saved_llm_text_after_source_document_rename(self):
         notification_id = self._save()
         self.db.execute("""
             UPDATE documents SET file_name = %s
@@ -82,27 +86,55 @@ class NotificationApiTest(NotificationDatabaseFixture):
         response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.headers["Cache-Control"], "no-store")
-        for data in (summary, response.json()):
-            self.assertEqual(data["title"], "관련 기록을 찾았어요")
-            self.assertEqual(data["message"], "이름을 바꾼 기록.md와 관련된 기록이 있어요.")
+        detail = response.json()
+        for data in (summary, detail):
+            self.assertEqual(data["title"], "운영체제 학습 기록")
+            self.assertEqual(data["bubble_message"], "이전에 공부한 스케줄링 자료가 있어요.")
+        self.assertEqual(detail["source_document"]["file_name"], "이름을 바꾼 기록.md")
+
+    def test_list_and_detail_return_null_for_legacy_llm_fields(self):
+        notification = self.db.execute("""
+            INSERT INTO notifications (user_id, source_document_version_id)
+            VALUES (%s, %s) RETURNING notification_id
+            """, (self.user_id, self.source_version)).fetchone()
+        notification_id = notification["notification_id"]
+        self.db.execute("""
+            INSERT INTO notification_items (notification_id, related_document_version_id, connection_reason)
+            VALUES (%s, %s, %s)
+            """, (notification_id, self.related_version, "기존 연결 이유"))
+
+        [summary] = self._list()["notifications"]
+        response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        detail = response.json()
+        for data in (summary, detail):
+            self.assertIsNone(data["title"])
+            self.assertIsNone(data["bubble_message"])
+        [related] = detail["related_documents"]
+        self.assertEqual(related["connection_reason"], "기존 연결 이유")
+        self.assertIsNone(related["source_excerpt"])
+        self.assertIsNone(related["related_excerpt"])
 
     def test_detail_returns_versioned_documents_without_marking_read(self):
         related_version = self._create_version(self.folder_id, "과제 개정판.md", version_no=3)
         notification_id = self._save(related_documents=[RelatedDocumentResult(
             related_document_version_id=related_version, connection_reason="같은 주제를 설명해요.",
+            source_excerpt="기준 문서의 문장", related_excerpt="관련 문서의 문장",
         )])
         response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         self.assertEqual(set(data), {
-            "notification_id", "title", "message", "source_device_id", "created_at", "is_read",
+            "notification_id", "title", "bubble_message", "source_device_id", "created_at", "is_read",
             "source_document", "related_documents",
         })
         self.assertEqual(set(data["source_document"]), {"document_id", "file_name", "version"})
         self.assertEqual(data["source_document"]["file_name"], "운영체제 정리.md")
         self.assertEqual(data["source_document"]["version"], 1)
         [related] = data["related_documents"]
-        self.assertEqual(set(related), {"document_id", "file_name", "version", "connection_reason"})
+        self.assertEqual(set(related), {
+            "document_id", "file_name", "version", "connection_reason", "source_excerpt", "related_excerpt",
+        })
         related_document_id = self.db.execute(
             "SELECT document_id FROM document_versions WHERE document_version_id = %s", (related_version,),
         ).fetchone()["document_id"]
@@ -110,6 +142,8 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual(related["file_name"], "과제 개정판.md")
         self.assertEqual(related["version"], 3)
         self.assertEqual(related["connection_reason"], "같은 주제를 설명해요.")
+        self.assertEqual(related["source_excerpt"], "기준 문서의 문장")
+        self.assertEqual(related["related_excerpt"], "관련 문서의 문장")
         self.assertFalse(data["is_read"])
         self.assertFalse(self._notifications()[0]["is_read"])
 

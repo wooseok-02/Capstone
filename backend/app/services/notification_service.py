@@ -11,10 +11,6 @@ from .document_service import get_owned_document
 HAS_RELATED_DOCUMENTS = "EXISTS (SELECT 1 FROM notification_items i WHERE i.notification_id = n.notification_id)"
 
 
-def _notification_text(file_name: str) -> dict[str, str]:
-    return {"title": "관련 기록을 찾았어요", "message": f"{file_name}와 관련된 기록이 있어요."}
-
-
 def create_notification(db, user_id: int, body: NotificationCreate) -> UUID | None:
     """알림과 항목을 함께 저장한다. 빈 결과나 재전송이면 None을 반환한다."""
     if not body.related_documents:
@@ -38,11 +34,11 @@ def create_notification(db, user_id: int, body: NotificationCreate) -> UUID | No
             require_owned_device(db, user_id, body.source_device_id)
 
         notification = db.execute("""
-            INSERT INTO notifications (user_id, source_document_version_id, source_device_id)
-            VALUES (%s, %s, %s)
+            INSERT INTO notifications (user_id, source_document_version_id, source_device_id, title, bubble_message)
+            VALUES (%s, %s, %s, %s, %s)
             ON CONFLICT (source_document_version_id) DO NOTHING
             RETURNING notification_id
-            """, (user_id, source_version_id, body.source_device_id)).fetchone()
+            """, (user_id, source_version_id, body.source_device_id, body.title, body.bubble_message)).fetchone()
         if notification is None:
             return None
 
@@ -50,11 +46,12 @@ def create_notification(db, user_id: int, body: NotificationCreate) -> UUID | No
         with db.cursor() as cursor:
             cursor.executemany("""
                 INSERT INTO notification_items
-                    (notification_id, related_document_version_id, connection_reason)
-                VALUES (%s, %s, %s)
+                    (notification_id, related_document_version_id, connection_reason, source_excerpt, related_excerpt)
+                VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (notification_id, related_document_version_id) DO NOTHING
                 """, [
-                (notification_id, item.related_document_version_id, item.connection_reason)
+                (notification_id, item.related_document_version_id, item.connection_reason,
+                 item.source_excerpt, item.related_excerpt)
                 for item in body.related_documents
             ])
         return notification_id
@@ -64,7 +61,7 @@ def list_notifications(db, user_id: int, limit: int, offset: int, unread_only: b
     # 목록과 집계를 한 쿼리에서 읽어 그 사이의 저장·읽음 변경으로 숫자가 어긋나지 않게 한다.
     rows = db.execute(f"""
         WITH visible AS (
-            SELECT n.notification_id, n.source_document_version_id, n.source_device_id, n.created_at, n.is_read
+            SELECT n.notification_id, n.source_device_id, n.created_at, n.is_read
             FROM notifications n
             WHERE n.user_id = %s AND {HAS_RELATED_DOCUMENTS}
         ), counts AS (
@@ -76,20 +73,16 @@ def list_notifications(db, user_id: int, limit: int, offset: int, unread_only: b
             LIMIT %s OFFSET %s
         )
         SELECT counts.total_count, counts.unread_count,
-            page.notification_id, page.source_device_id, page.created_at, page.is_read, d.file_name,
+            page.notification_id, page.source_device_id, page.created_at, page.is_read, n.title, n.bubble_message,
             (SELECT COUNT(*) FROM notification_items i
              WHERE i.notification_id = page.notification_id) AS related_document_count
         FROM counts LEFT JOIN page ON TRUE
-        LEFT JOIN document_versions v ON v.document_version_id = page.source_document_version_id
-        LEFT JOIN documents d ON d.document_id = v.document_id
+        LEFT JOIN notifications n ON n.notification_id = page.notification_id
         ORDER BY page.created_at DESC, page.notification_id DESC
         """, (user_id, unread_only, limit, offset)).fetchall()
 
     return {
-        "notifications": [
-            {**row, **_notification_text(row["file_name"])}
-            for row in rows if row["notification_id"] is not None
-        ],
+        "notifications": [row for row in rows if row["notification_id"] is not None],
         "total_count": rows[0]["total_count"],
         "unread_count": rows[0]["unread_count"],
     }
@@ -97,7 +90,7 @@ def list_notifications(db, user_id: int, limit: int, offset: int, unread_only: b
 
 def get_notification(db, user_id: int, notification_id: UUID) -> dict:
     rows = db.execute("""
-        SELECT n.notification_id, n.source_device_id, n.created_at, n.is_read,
+        SELECT n.notification_id, n.source_device_id, n.created_at, n.is_read, n.title, n.bubble_message,
             jsonb_build_object(
                 'document_id', source_document.document_id,
                 'file_name', source_document.file_name, 'version', source_version.version_no
@@ -105,7 +98,9 @@ def get_notification(db, user_id: int, notification_id: UUID) -> dict:
             jsonb_build_object(
                 'document_id', related_document.document_id,
                 'file_name', related_document.file_name, 'version', related_version.version_no,
-                'connection_reason', item.connection_reason
+                'connection_reason', item.connection_reason,
+                'source_excerpt', item.source_excerpt,
+                'related_excerpt', item.related_excerpt
             ) AS related_document
         FROM notifications n
         JOIN document_versions source_version ON source_version.document_version_id = n.source_document_version_id
@@ -120,7 +115,6 @@ def get_notification(db, user_id: int, notification_id: UUID) -> dict:
         raise HTTPException(404, "알림을 찾을 수 없습니다.")
     notification = rows[0].copy()
     notification.pop("related_document")
-    notification.update(_notification_text(notification["source_document"]["file_name"]))
     notification["related_documents"] = [row["related_document"] for row in rows]
     return notification
 
