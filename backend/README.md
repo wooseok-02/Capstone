@@ -48,7 +48,8 @@ backend/
 │   ├── schemas/         # 요청·응답 모델
 │   └── services/        # 비즈니스 로직과 SQL
 ├── docs/
-│   └── API.md           # 기기·폴더·문서·검색 API 명세
+│   ├── API.md           # 기기·폴더·문서·검색 API 명세
+│   └── DB_SCHEMA.md     # 테이블별 컬럼·제약·관계 정리
 ├── sql/
 │   └── 001_initial.sql  # 초기 DB 스키마
 ├── .env.example         # 환경 변수 예시
@@ -304,6 +305,9 @@ Docker로 실행한다면 이 과정은 자동으로 처리되므로 건너뜁�
 | `documents`, `document_versions` | 문서와 버전별 R2 위치(`object_key`)·처리 상태 |
 | `document_locations` | 기기별 문서 경로 |
 | `chunks` | 청크 텍스트와 임베딩 벡터 (pgvector) |
+| `notifications`, `notification_items` | 관련 문서 알림과 알림별 관련 문서 |
+
+테이블별 컬럼, 제약 조건, 관계도는 [docs/DB_SCHEMA.md](docs/DB_SCHEMA.md)에 정리되어 있습니다.
 
 기존 DB에도 같은 파일을 다시 실행하면 없는 테이블만 추가됩니다. `chunks`는 pgvector 확장이 필요하므로, Docker를 쓰지 않는다면 PostgreSQL에 pgvector를 먼저 설치합니다.
 
@@ -363,6 +367,7 @@ psql -h 127.0.0.1 -U pet -d knowledge_pet -v ON_ERROR_STOP=1 -f backend/sql/001_
 | 문서 | 설명 |
 | --- | --- |
 | [docs/API.md](docs/API.md) | 기기·폴더·문서·검색 API 명세 (요청, 응답, 오류, 상태 흐름, AI 연동 형식) |
+| [docs/DB_SCHEMA.md](docs/DB_SCHEMA.md) | DB 스키마 설명 (테이블별 컬럼·제약·관계도·삭제 연쇄) |
 | [sql/001_initial.sql](sql/001_initial.sql) | 전체 DB 스키마 |
 | [.env.example](.env.example) | 필요한 환경 변수 목록 |
 | [docker-compose.yml](docker-compose.yml) | 로컬 Docker 구성 (API + PostgreSQL + Adminer) |
