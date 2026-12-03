@@ -10,8 +10,8 @@ class NotificationReadResponse(BaseModel):
 
 
 class NotificationResponse(NotificationReadResponse):
-    title: str = Field(description="알림 제목입니다.")
-    message: str = Field(description="알림 요약 문구입니다.")
+    title: str | None = Field(description="저장된 LLM 알림 제목입니다. 저장된 값이 없으면 null입니다.")
+    bubble_message: str | None = Field(description="펫 말풍선에 표시할 문구입니다. 저장된 값이 없으면 null입니다.")
     source_device_id: UUID | None = Field(description="문서 변경을 보고한 기기입니다. 모르면 null입니다.")
     created_at: datetime = Field(description="알림 생성 시각입니다.")
 
@@ -34,6 +34,8 @@ class NotificationDocument(BaseModel):
 
 class NotificationRelatedDocument(NotificationDocument):
     connection_reason: str = Field(description="기준 문서와 연결된 이유입니다.")
+    source_excerpt: str | None = Field(description="기준 문서의 근거 구절입니다. 없으면 null입니다.")
+    related_excerpt: str | None = Field(description="관련 문서의 근거 구절입니다. 없으면 null입니다.")
 
 
 class NotificationDetailResponse(NotificationResponse):
