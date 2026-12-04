@@ -10,9 +10,9 @@ export interface UploadResult {folderId?:string;selected?:number;sent?:number;su
 export interface UploadSession {running:boolean;progress:ProgressEvent|null;result:UploadResult|null;error:string|null;uploadErrors?:DocumentRow[];failedFolderId?:string|null;startedAt?:number|null;finishedAt?:number|null}
 export interface FolderSummary {id:string;name:string;status?:string;created_at?:string|null}
 export interface Overview {demoMode?:boolean;connected?:boolean;folders?:FolderSummary[];folderId?:string|null;documents?:DocumentRow[];documentError?:string|null;hasActualData?:boolean}
-export interface Notice {notification_id:string;is_read:boolean;title:string;message:string;source_device_id?:string|null;created_at:string;related_document_count:number}
+export interface Notice {notification_id:string;is_read:boolean;title:string|null;bubble_message?:string|null;source_device_id?:string|null;created_at:string;related_document_count:number}
 export interface NoticePage {notifications:Notice[];total_count:number;unread_count:number}
-export interface NoticeDocument {document_id:string;file_name:string;version:number;connection_reason?:string}
+export interface NoticeDocument {document_id:string;file_name:string;version:number;connection_reason?:string;source_excerpt?:string|null;related_excerpt?:string|null}
 export interface NoticeDetail extends Notice {source_document:NoticeDocument;related_documents:NoticeDocument[]}
 export interface SearchHit {document_id:string;folder_id?:string;file_name:string;relative_path:string;version:number;chunk_id?:string;snippet?:string;score?:number}
 export interface SearchResponse {results:SearchHit[]}
@@ -53,8 +53,17 @@ export function counts(rows:DocumentRow[]) {
 }
 export function labelStatus(status:string){return ({ready:'AI 분석 완료',uploaded:'원본 업로드 완료 · AI 분석 대기',processing:'AI 분석 중',upload_failed:'파일 업로드 실패',processing_failed:'AI 분석 실패',excluded:'제외',pending:'대기',hashing:'해시 계산 중',uploading:'파일 업로드 중',demo_only:'시연 예시'} as Record<string,string>)[status]||status||'대기';}
 export function stringifyError(err:unknown):string {return err instanceof Error ? err.message : String(err);}
-export const DEMO_NOTICES:Notice[]=[
-  {notification_id:'demo-n1',title:'회의록과 요구사항 정의서가 연결되었어요',message:'두 문서의 기능 요구사항이 유사해요. (예시 알림)',is_read:false,created_at:'2026-12-02T09:58:00+09:00',related_document_count:2},
-  {notification_id:'demo-n2',title:'사용자 설문과 기획안을 함께 확인해 보세요',message:'사용자 경험 관련 기록을 찾았어요. (예시 알림)',is_read:false,created_at:'2026-12-02T08:21:00+09:00',related_document_count:2}
+/** Examples ONLY: never returned by a live API. 83 rows exercise 11 pagination pages. */
+const demoTitles = [
+  '회의록과 요구사항 정의서가 연결되었어요','사용자 설문 결과에 핵심 인사이트가 있어요',
+  '요구사항에서 중복 항목이 감지되었어요','DB 설계와 관련된 기록을 발견했어요',
+  '로그인 설계 관련 기록을 찾았어요','관련 기록 연결이 업데이트되었어요',
+  '프로젝트 기획과 관련된 기록이 있어요','기존 회의록과 연결된 내용이 있어요'
 ];
+export const DEMO_NOTICES:Notice[]=Array.from({length:83},(_,i)=>({
+  notification_id:`demo-n${i+1}`,title:demoTitles[i%demoTitles.length],
+  bubble_message:'비슷한 기록을 발견했어요! (시연용)',is_read:!(i<3||(i>=5&&i<=80&&i%5===0)),
+  created_at:new Date(Date.UTC(2026,11,4,1,30)-i*60*60_000).toISOString(),
+  related_document_count:i%3===0?2:1
+}));
 export const DEMO_DOCUMENTS:DocumentRow[]=[{relative_path:'기획/MVP 기획안.md',file_name:'MVP 기획안.md',status:'demo_only'}, {relative_path:'회의록/3차 회의록.md',file_name:'3차 회의록.md',status:'demo_only'},{relative_path:'리서치/사용자 설문.txt',file_name:'사용자 설문.txt',status:'demo_only'}];

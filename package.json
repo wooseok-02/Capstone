@@ -1,19 +1,34 @@
 {
   "name": "koko-desktop-pet",
   "productName": "코코 KOKO",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "private": true,
-  "description": "KOKO Electron pet + upload retry, AI notifications, and synchronized light/dark UI themes",
+  "description": "KOKO consolidated v0.7.3: Electron, React 18, TypeScript, cloud document workflows and UI enhancements",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
+    "build:electron": "tsc -p tsconfig.electron.json && node scripts/install-electron-runtime.cjs",
+    "build:ui": "vite build && node scripts/verify-renderer-build.cjs",
+    "build": "npm run build:electron && npm run build:ui",
+    "check:sources": "node scripts/check-typescript-sources.cjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "pretest": "npm run build:electron",
     "test": "node --test",
-    "dist:win": "electron-builder --win nsis",
-    "demo": "electron . --koko-ui-demo"
+    "check": "npm run check:sources && npm run typecheck:core && npm run typecheck && npm test && npm run build:ui",
+    "start": "npm run build && electron .",
+    "demo": "npm run build && electron . --koko-ui-demo",
+    "dist:win": "npm run build && electron-builder --win nsis",
+    "dist:mac": "npm run build && electron-builder --mac dmg",
+    "typecheck:core": "tsc -p tsconfig.core-strict.json --noEmit",
+    "demo:notifications": "npm run build && electron . --koko-ui-demo --koko-notification-preview"
   },
   "devDependencies": {
     "electron": "45.4.1",
-    "electron-builder": "26.0.12"
+    "electron-builder": "26.0.12",
+    "vite": "6.3.5",
+    "typescript": "5.8.3",
+    "@types/react": "18.3.14",
+    "@types/react-dom": "18.3.5",
+    "@types/node": "22.15.0"
   },
   "build": {
     "appId": "com.koko.desktop-pet.oauth",
@@ -24,8 +39,9 @@
     "files": [
       "main.js",
       "preload.js",
-      "renderer/**/*",
-      "lib/**/*",
+      "renderer/react-dist/**/*",
+      "renderer/**/*.css",
+      "lib/**/*.js",
       "assets/**/*",
       "package.json"
     ],
@@ -39,5 +55,12 @@
       "createDesktopShortcut": true,
       "shortcutName": "코코 KOKO"
     }
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "engines": {
+    "node": ">=22.16.0"
   }
 }

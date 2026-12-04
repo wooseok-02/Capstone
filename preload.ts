@@ -35,6 +35,9 @@ const bridge: KokoBridge = Object.freeze({
   notifications: (options) => ipcRenderer.invoke('koko:workspace-notifications',options),
   notificationDetail: (notificationId) => ipcRenderer.invoke('koko:workspace-notification-detail',notificationId),
   notificationRead: (notificationId) => ipcRenderer.invoke('koko:workspace-notification-read',notificationId),
+  notificationSourceLocation: (input) => ipcRenderer.invoke('koko:workspace-notification-source-location',input),
+  canOpenRelatedDocument: (input) => ipcRenderer.invoke('koko:workspace-can-open-related-document',input),
+  onNotificationsChanged: (callback) => {const handler=()=>callback();ipcRenderer.on('koko:notifications-changed',handler);return ()=>ipcRenderer.removeListener('koko:notifications-changed',handler);},
   semanticSearch: (options) => ipcRenderer.invoke('koko:workspace-semantic-search',options),
   revealNotificationDocument: (options) => ipcRenderer.invoke('koko:workspace-reveal-notification-document',options),
   canOpenNotificationDocument: (options) => ipcRenderer.invoke('koko:workspace-can-open-notification-document',options),
@@ -47,6 +50,9 @@ const bridge: KokoBridge = Object.freeze({
   onSyncState: (callback) => {const h=(_event,state)=>callback(state);ipcRenderer.on('koko:sync-state',h);return ()=>ipcRenderer.removeListener('koko:sync-state',h);},
   onDocumentProgress: (callback) => {const handler = (_event,state) => callback(state);ipcRenderer.on('koko:document-progress',handler);return () => ipcRenderer.removeListener('koko:document-progress',handler);},
   getState: () => ipcRenderer.invoke('koko:get-state'),
+  getAppSettings: () => ipcRenderer.invoke('koko:app-settings-get'),
+  setAppSettings: (patch) => ipcRenderer.invoke('koko:app-settings-set',patch),
+  onAppSettingsChanged: (callback) => {const handler=(_event,settings)=>callback(settings);ipcRenderer.on('koko:app-settings-updated',handler);return ()=>ipcRenderer.removeListener('koko:app-settings-updated',handler);},
   openAuth: () => ipcRenderer.invoke('koko:open-auth'),
   closeAuth: () => ipcRenderer.invoke('koko:close-auth'),
   minimizeAuth: () => ipcRenderer.invoke('koko:minimize-auth'),
@@ -63,7 +69,9 @@ const bridge: KokoBridge = Object.freeze({
     return () => ipcRenderer.removeListener('koko:auth-state', handler);
   },
   petNotificationOpen: (id) => ipcRenderer.invoke('koko:pet-notice-open',id),
+  petNotificationDismiss: (id) => ipcRenderer.send('koko:pet-notice-dismiss',id),
   onPetNotification: (callback) => {const listener=(_event,item)=>callback(item);ipcRenderer.on('koko:pet-notification',listener);return ()=>ipcRenderer.removeListener('koko:pet-notification',listener);},
+  onPetNotificationClear: (callback) => {const handler=()=>callback();ipcRenderer.on('koko:pet-notification-clear',handler);return ()=>ipcRenderer.removeListener('koko:pet-notification-clear',handler);},
   onOpenNotification: (callback) => {
     notificationSubscribers.add(callback);
     for (const id of pendingNotificationIds.splice(0)) callback(id);

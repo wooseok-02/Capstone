@@ -6,6 +6,7 @@ import bellImage from '../../assets/koko-notification-bell.png';
 import {counts,isExcluded,labelStatus,rowVersion,statStatus} from './model';
 import type {DocumentRow,NoticeDocument,SearchHit,TreeNode} from './model';
 import {useWorkspace} from './useWorkspaceModel';
+import {NOTICE_PAGE_SIZE,noticePageNumbers,noticePageOffset,noticeTotalPages,formatNoticeDate} from '../../lib/notification-pagination.ts';
 
 function Heading({eyebrow,title,subtitle,actions}:{eyebrow:string;title:string;subtitle:string;actions?:React.ReactNode}){
   return <div className="page-topline"><div><div className="eyebrow">{eyebrow}</div><h1>{title}</h1><p>{subtitle}</p></div>{actions}</div>;
@@ -24,7 +25,7 @@ export function HomePage(){
       <div className="metric"><div className="metric-title"><span className="iconbox">✧</span><b>분석 상태</b><button type="button" onClick={()=>w.navigate('result')}>처리 현황 보기 ›</button></div><div className="analysis-summary"><div className="progress-circle small" style={{'--pct':total?`${Math.round(metrics.ready/total*100)}%`:'0%'} as React.CSSProperties}><span>{total?Math.round(metrics.ready/total*100)+'%':'—'}</span></div><div><b>문서 처리 상태</b><small>{sample?'실제 데이터 미연결':'AI ready 기준으로 완료 처리'}</small></div></div><div className="status-tiles"><span>완료 <b>{sample?'—':metrics.ready}</b></span><span>진행 중 <b>{sample?'—':metrics.processing}</b></span><span>실패 <b>{sample?'—':metrics.failed}</b></span></div></div>
     </div>
     <div className="home-bottomcards"><div className="panel recent"><div className="section-head"><div><h2>▤ 최근 저장 문서</h2><p>가장 최근에 저장하거나 변경한 기록이에요.</p></div><button onClick={()=>w.navigate('search')}>전체 보기 ›</button></div>{rows.length?rows.slice(0,6).map((row,i)=><div className="result-row" key={row.document_id||row.relative_path+i}><span>▤ {row.file_name||row.relative_path}</span><small>{labelStatus(statStatus(row))}</small></div>):<PanelEmpty message={sample?'데모에서는 파일을 전송하지 않아요.':'아직 조회된 문서가 없습니다.'}/>}</div>
-    <div className="panel discovered"><div className="section-head"><div><h2>✧ 새롭게 발견한 관련 기록</h2><p>AI 분석 후 서버가 발견한 연결을 보여줘요.</p></div><button onClick={()=>w.navigate('related')}>전체 보기 ›</button></div>{w.notices.length?<div className="connection-card"><strong>{w.notices[0].title}</strong><p>{w.notices[0].message}</p>{sample&&<small className="demo-note">예시 알림 · 실제 AI 결과 아님</small>}<button className="outline" onClick={()=>void w.openNotice(w.notices[0].notification_id)}>연결된 문서 확인 →</button></div>:<PanelEmpty message="추천 알림이 아직 없어요."/>}</div></div>
+    <div className="panel discovered"><div className="section-head"><div><h2>✧ 새롭게 발견한 관련 기록</h2><p>AI 분석 후 서버가 발견한 연결을 보여줘요.</p></div><button onClick={()=>w.navigate('related')}>전체 보기 ›</button></div>{w.notices.length?<div className="connection-card"><strong>{w.notices[0].title}</strong><p>{w.notices[0].related_document_count}개의 연결 문서가 있어요.</p>{sample&&<small className="demo-note">예시 알림 · 실제 AI 결과 아님</small>}<button className="outline" onClick={()=>void w.openNotice(w.notices[0].notification_id)}>연결된 문서 확인 →</button></div>:<PanelEmpty message="추천 알림이 아직 없어요."/>}</div></div>
     <div className="notification-strip"><div className="bigbell"><img src={bellImage} alt="" className="koko-bell bell-home"/></div><div><b>새 알림 {w.unread}건</b><p>{sample?'시연용 예시 알림입니다.':'서버에서 받은 알림'}</p></div><ul>{w.notices.slice(0,2).map(n=><li key={n.notification_id}><button type="button" className="quiet-link" onClick={()=>void w.openNotice(n.notification_id)}>{n.title}</button></li>)}</ul><button className="primary" onClick={()=>w.navigate('history')}>알림 내역 확인 ›</button></div>
   </PageShell>;
 }
@@ -91,35 +92,87 @@ export function ResultPage(){
   </PageShell>;
 }
 
-export function NotificationHistoryPage(){
-  const w=useWorkspace();const rows=w.notices;
-  return <PageShell id="history"><Heading eyebrow="YOUR QUIET COMPANION" title="알림 내역" subtitle="코코가 전해준 알림을 시간순으로 확인하세요." actions={<div className="notification-overview"><img src={bellImage} alt="" className="koko-bell bell-overview"/> 새 알림 <b>{w.unread}개</b></div>}/>
-    <div className="notice-filters"><button className={w.noticeFilter==='all'?'selected':''} onClick={()=>w.setNoticeView('all')}>전체</button><button className={w.noticeFilter==='unread'?'selected':''} onClick={()=>w.setNoticeView('unread')}>읽지 않음</button><button className="on-right" onClick={()=>void w.markAllRead()} disabled={w.demo?w.unread===0:w.noticeLoading}>현재 페이지 모두 읽음</button></div>
-    <div className="panel notice-list" aria-live="polite">{w.noticeLoading?<PanelEmpty message="알림 불러오는 중…"/>:w.noticeError?<PanelEmpty message={'알림을 불러오지 못했어요: '+w.noticeError}/>:rows.length?rows.map(n=><div key={n.notification_id} className="notice-row" onClick={()=>void w.openNotice(n.notification_id)}><span className="notice-icon"><img src={bellImage} alt="" className="koko-bell"/></span><div className="notice-text"><strong>{n.title}</strong><small>{new Date(n.created_at).toLocaleString('ko-KR')} · 관련 문서 {n.related_document_count}개</small></div>{!n.is_read&&<span className="notice-new" aria-label="읽지 않음"/>}<button className="outline" onClick={(e:React.MouseEvent<HTMLButtonElement>)=>{e.stopPropagation();void w.openNotice(n.notification_id);}}>상세 보기 →</button></div>):<PanelEmpty message="표시할 알림이 없습니다."/>}</div>
-    <div className="notice-page-actions"><span role="status">{w.noticeOffset+1}–{w.noticeOffset+rows.length} / {w.noticeTotal}건 {w.demo?'· 예시':''}</span><button className="outline" disabled={w.noticeOffset===0||w.noticeLoading} onClick={()=>void w.loadNotices(Math.max(0,w.noticeOffset-10))}>← 이전 페이지</button><button className="outline" disabled={rows.length<10||w.noticeLoading} onClick={()=>void w.loadNotices(w.noticeOffset+10)}>다음 페이지 →</button><button className="outline" onClick={()=>void w.loadNotices()}>↻ 새로고침</button></div>
-  </PageShell>;
+/** Shared screenshot-matched 8/5 server-backed paginator. */
+function NoticePaginator(){
+  const w=useWorkspace();
+  const pages=noticeTotalPages(w.noticeTotal,w.unread,w.noticeFilter);
+  const current=Math.floor(w.noticeOffset/NOTICE_PAGE_SIZE)+1;
+  const numbers=noticePageNumbers(current,pages);
+  const go=(page:number)=>{if(page>=1&&page<=pages&&!w.noticeLoading)void w.loadNotices(noticePageOffset(page));};
+  if(pages===0)return null;
+  const groupFirst=numbers[0],groupLast=numbers[numbers.length-1];
+  return <nav className="koko-notice-pagination" aria-label="알림 페이지 이동">
+    <button disabled={groupFirst===1||w.noticeLoading} onClick={()=>go(groupFirst-5)} title="이전 페이지 그룹" aria-label="이전 페이지 그룹">«</button>
+    <button disabled={current===1||w.noticeLoading} onClick={()=>go(current-1)} aria-label="이전 페이지">‹</button>
+    {numbers.map(page=><button key={page} className={current===page?'active':''} aria-current={current===page?'page':undefined} disabled={w.noticeLoading} onClick={()=>go(page)}>{page}</button>)}
+    <button disabled={current>=pages||w.noticeLoading} onClick={()=>go(current+1)} aria-label="다음 페이지">›</button>
+    <button disabled={groupLast>=pages||w.noticeLoading} onClick={()=>go(groupLast+1)} title="다음 페이지 그룹" aria-label="다음 페이지 그룹">»</button>
+  </nav>;
 }
-
-function VerifiedDocumentActions({file}:{file:NoticeDocument}){
-  const w=useWorkspace();const [availability,setAvailability]=useState<{available:boolean;reason?:string|null}|null>(null);
-  useEffect(()=>{let cancel=false;setAvailability(null);if(w.demo||!file.document_id||!file.version){setAvailability({available:false,reason:'시연용 문서'});return;}
-    void w.api.canOpenNotificationDocument({documentId:file.document_id,version:file.version}).then(r=>{if(!cancel)setAvailability(r);}).catch(()=>{if(!cancel)setAvailability({available:false,reason:'현재 PC에서 파일 확인 불가'});});return()=>{cancel=true;};
-  },[w.api,w.demo,file.document_id,file.version]);
-  return <div className="actions doc-actions"><button className="primary" disabled={!availability?.available} title={availability?.reason||undefined} onClick={()=>void w.reveal(file.document_id,file.version)}>파일 위치 열기</button>
-    <button className="outline" disabled={!availability?.available} onClick={()=>void w.openLocal(file.document_id,file.version)}>로컬에서 열기</button>
-    <button className="outline" disabled={w.demo||!file.document_id} onClick={()=>void w.download(file.document_id,file.file_name,file.version)}>원본 다운로드</button>
-    {availability===null&&<small>로컬 원본 확인 중…</small>}</div>;
+/** 알림 내역 필터는 전체/읽지 않음 두 종류만 사용한다. 관련 기록은 사이드바의 독립 화면이다. */
+function NoticeListFilter(){
+  const w=useWorkspace();
+  return <div className="koko-notice-filter" role="group" aria-label="알림 필터">
+    <button type="button" aria-pressed={w.noticeFilter==='all'} className={w.noticeFilter==='all'?'active':''} onClick={()=>w.setNoticeView('all')}>전체 <b>{w.noticeTotal}</b></button>
+    <button type="button" aria-pressed={w.noticeFilter==='unread'} className={w.noticeFilter==='unread'?'active':''} onClick={()=>w.setNoticeView('unread')}>읽지 않음 <b>{w.unread}</b></button>
+  </div>;
+}
+export function NotificationHistoryPage(){
+  const w=useWorkspace();
+  return <PageShell id="history"><div className="koko-notifications koko-notification-history">
+    <div className="koko-notice-topbar">
+      <div className="koko-notice-header"><div className="koko-notice-eyebrow">YOUR QUIET COMPANION</div><h1>알림 내역</h1><p>코코가 전해준 알림을 시간순으로 확인하고, 필요한 내용을 다시 살펴보세요.</p></div>
+      <div className="koko-notice-status" aria-label={`새 알림 ${w.unread}개`}><img src={bellImage} alt=""/><span>새 알림 <b>{w.unread}개</b><small> · 조용히 모으는 중</small></span></div>
+    </div>
+    <NoticeListFilter/>
+    <div className="koko-notice-list" aria-live="polite">{w.noticeLoading?<PanelEmpty message="알림을 불러오는 중이에요…"/>:w.noticeError?<div role="alert" className="koko-notice-error"><p>{w.noticeError}</p><button type="button" onClick={()=>void w.loadNotices()}>다시 시도</button></div>:w.notices.length?w.notices.map(n=><button type="button" key={n.notification_id} className={'koko-notice-row'+(n.is_read?' is-read':' is-unread')} onClick={()=>void w.openNotice(n.notification_id)}>
+      <span className="koko-notice-bell"><img src={bellImage} alt=""/></span>
+      <span className="koko-notice-row-body"><strong>{n.title?.trim()||'관련 기록 알림'}</strong></span>
+      {!n.is_read&&<span className="sr-only">읽지 않은 알림</span>}
+      <time className="koko-notice-time" dateTime={n.created_at}>{formatNoticeDate(n.created_at,true)}</time>
+      <span className="koko-notice-more" aria-hidden="true">상세 보기 →</span>
+    </button>):<PanelEmpty message="표시할 알림이 없어요."/>}</div>
+    <NoticePaginator/>
+    <div className="koko-notice-counter">전체 {w.noticeFilter==='unread'?w.unread:w.noticeTotal}개 · {Math.floor(w.noticeOffset/NOTICE_PAGE_SIZE)+1}/{Math.max(1,noticeTotalPages(w.noticeTotal,w.unread,w.noticeFilter))} 페이지 · {w.notices.length}개 표시 {w.demo?'· 시연용 데이터':''}</div>
+  </div></PageShell>;
+}
+/** The accordion controls only the exact related document and its recorded version. */
+function RelatedDocumentCard({file,sourceDeviceId}:{file:NoticeDocument;sourceDeviceId?:string|null}){
+  const w=useWorkspace();
+  const [expanded,setExpanded]=useState(false);
+  const [availability,setAvailability]=useState<{available:boolean;reason?:string|null}|null>(null);
+  useEffect(()=>{let cancelled=false;setAvailability(null);
+    if(w.demo||!file.document_id){setAvailability({available:false,reason:'시연용 문서'});return;}
+    void w.api.canOpenRelatedDocument({documentId:file.document_id,version:file.version,sourceDeviceId}).then(result=>{if(!cancelled)setAvailability(result);}).catch(()=>{if(!cancelled)setAvailability({available:false,reason:'로컬 원본 확인 실패'});});
+    return()=>{cancelled=true;};
+  },[w.api,w.demo,file.document_id,file.version,sourceDeviceId]);
+  return <div className={'koko-related-accordion'+(expanded?' is-open':'')}>
+    <button className="koko-related-trigger" type="button" aria-expanded={expanded} onClick={()=>setExpanded(e=>!e)}><span className="koko-related-file-icon">▤</span><span>{file.file_name}</span><span className="koko-accordion-chevron">⌄</span></button>
+    {expanded&&<div className="koko-related-content">
+      <div className="koko-related-reason"><strong>연결 이유</strong><p>{file.connection_reason||'연결 이유 정보가 없습니다.'}</p></div>
+      <div className="koko-evidence-grid">
+        <div className="koko-excerpt"><strong>기준 문서 근거</strong><p>{file.source_excerpt?.trim()||'근거 구절 정보가 없습니다.'}</p><small>{w.noticeDetail?.source_document.file_name||'기준 문서'}</small></div>
+        <div className="koko-excerpt"><strong>관련 문서 근거</strong><p>{file.related_excerpt?.trim()||'근거 구절 정보가 없습니다.'}</p><small>{file.file_name}</small></div>
+      </div>
+      <div className="koko-related-actions"><button className="outline" type="button" disabled={!availability?.available} title={availability?.reason||undefined} onClick={()=>void w.reveal(file.document_id,file.version)}>파일 위치 열기</button><button className="outline" type="button" disabled={w.demo||!file.document_id} onClick={()=>void w.download(file.document_id,file.file_name,file.version)}>원본 다운로드</button>
+      {availability===null&&<small>로컬 경로 확인 중…</small>}</div>
+    </div>}
+  </div>;
 }
 export function NotificationDetailPage(){
-  const w=useWorkspace(),detail=w.noticeDetail;const docs=detail?[detail.source_document,...detail.related_documents]:[];
-  return <PageShell id="detail"><Heading eyebrow="YOUR QUIET COMPANION" title="알림 기록" subtitle="KOKO가 발견한 연결과 주요 근거를 확인하세요." actions={<button className="outline" onClick={()=>w.navigate('history')}>← 알림 목록으로</button>}/>
-    <div className="detail-grid"><div className="panel detail-sidebar"><div className="section-head"><h2>모든 알림</h2><span>{w.noticeTotal}</span></div>{w.notices.map(n=><button key={n.notification_id} className={'mini-notice'+(w.chosenNotice===n.notification_id?' selected':'')} onClick={()=>void w.openNotice(n.notification_id)}><b>{n.title}</b><small>{new Date(n.created_at).toLocaleString('ko-KR')}</small></button>)}</div>
-    <div className="panel detail-main">{w.detailLoading?<PanelEmpty message="알림 상세를 불러오는 중…"/>:!detail?<PanelEmpty message="알림 목록에서 기록을 선택해 주세요."/>:<><div className="detail-category"><img src={bellImage} alt="" className="koko-bell bell-category"/> 문서 연결 알림 {w.demo&&<span className="demo-label">예시 데이터</span>}</div>
-      <h2>{detail.title}</h2><p>{detail.message}</p><div className="detail-meta"><div>◷ 발견 시각 <b>{new Date(detail.created_at).toLocaleString('ko-KR')}</b></div><div>▤ 기준 문서 <b>{detail.source_document.file_name}</b></div></div>
-      <h3>연결된 문서</h3>{docs.map((d,i)=><div key={d.document_id+'-'+i} className="evidence"><b>{d.file_name} · v{d.version}</b><p>{d.connection_reason||'기준 문서'}</p><VerifiedDocumentActions file={d}/></div>)}
-      <div className="soft-info">ⓘ 현재 API에서 제공하는 연결 이유만 표시합니다. 원문 근거 구절은 별도 데이터가 없으면 생성하지 않습니다.</div>
-    </>}</div></div>
-  </PageShell>;
+  const w=useWorkspace(),detail=w.noticeDetail;
+  return <PageShell id="detail"><div className="koko-notifications koko-notification-detail">
+    <div className="koko-detail-heading"><h1>알림 상세</h1><button type="button" className="koko-detail-back" onClick={()=>w.navigate('history')}>← 알림 내역으로</button></div>
+    <div className="koko-detail-grid">
+      <aside className="koko-detail-sidebar"><div className="koko-detail-side-title">알림 내역</div><div className="koko-detail-mini-list">{w.notices.map(n=><button key={n.notification_id} className={'koko-detail-mini'+(w.chosenNotice===n.notification_id?' selected':'')+(n.is_read?' is-read':'')} onClick={()=>void w.openNotice(n.notification_id)}><strong>{n.title?.trim()||'관련 기록 알림'}</strong><small>{formatNoticeDate(n.created_at,true)}</small></button>)}</div><NoticePaginator/><div className="koko-detail-page-label">{Math.floor(w.noticeOffset/NOTICE_PAGE_SIZE)+1} / {Math.max(1,noticeTotalPages(w.noticeTotal,w.unread,w.noticeFilter))} 페이지</div></aside>
+      <div className="koko-detail-content">{w.detailLoading?<PanelEmpty message="알림 상세를 불러오는 중이에요…"/>:!detail?<PanelEmpty message="알림을 선택해 주세요."/>:<>
+        <div className="koko-detail-overview"><h2>{detail.title?.trim()||'관련 기록 알림'}</h2><p className="koko-detail-date">발견 시각 · {formatNoticeDate(detail.created_at)}</p></div>
+        <section className="koko-source-section" aria-label="기준 문서"><h3>기준 문서</h3><div className="koko-source-card"><strong className="koko-source-name"><span aria-hidden="true">▤</span>{detail.source_document.file_name}</strong><p className="koko-source-path"><span>원본 위치</span>{w.sourceLocation||w.sourceLocationNote||'현재 기기에서 확인할 수 없습니다.'}</p></div></section>
+        <h3 className="koko-related-heading">관련 문서 <span>{detail.related_documents.length}개</span></h3>
+        <div className="koko-related-documents" key={detail.notification_id}>{detail.related_documents.length?detail.related_documents.map((doc,i)=><RelatedDocumentCard key={doc.document_id+'|'+doc.version+'|'+i} file={doc} sourceDeviceId={detail.source_device_id}/>):<PanelEmpty message="연결된 관련 문서가 없습니다."/>}</div>
+        {w.demo&&<small className="koko-demo-footnote">시연용 예시 · 실제 AI 분석 결과가 아닙니다.</small>}
+      </>}</div>
+    </div></div></PageShell>;
 }
 
 function SearchHitRow({hit,checked,checking}:{hit:SearchHit;checked:{available:boolean;reason?:string|null}|undefined;checking:boolean}){
@@ -137,15 +190,6 @@ export function SearchPage(){
 }
 export function RelatedRecordsPage(){
   const w=useWorkspace();return <PageShell id="related"><Heading eyebrow="RELATED RECORDS" title="관련 기록" subtitle="AI가 관련된 기록을 조용히 모아뒀어요."/>
-    <div className="panel related-big">{w.notices.length?w.notices.map(n=><div className="live-related-item" key={n.notification_id}><div className="live-related-copy"><strong>{n.title}</strong><p>{n.message}</p><small>{new Date(n.created_at).toLocaleString('ko-KR')} · 관련 문서 {n.related_document_count}개</small></div><button className="outline" onClick={()=>void w.openNotice(n.notification_id)}>연결 이유 보기 →</button></div>):<PanelEmpty message={w.demo?'예시 관련 기록이 없습니다.':'서버에 등록된 관련 기록이 없습니다.'}/>}</div>
-  </PageShell>;
-}
-export function SettingsPage(){
-  const w=useWorkspace();return <PageShell id="settings"><Heading eyebrow="SETTINGS" title="코코 설정" subtitle="로그인과 연결 상태, 자동 동기화를 관리하세요."/>
-    <div className="panel settings-panel"><h2>화면 테마</h2><p>다크모드를 켜면 작업실·로그인·팝업·코코 말풍선에 적용돼요.</p><label className="theme-setting-row"><span><strong>다크모드</strong><small>{w.theme==='dark'?'다크모드 사용 중':'라이트모드 사용 중'}</small></span><input type="checkbox" role="switch" aria-label="다크모드 사용" checked={w.theme==='dark'} onChange={()=>void w.toggleTheme()}/></label>
-      <hr/><h2>파일 자동 동기화</h2><p>동의한 폴더만 파일 추가·수정·확정된 삭제를 동기화합니다. 서버 원본 삭제는 되돌리기 어려울 수 있습니다.</p>
-      <div className="sync-status" role="status">{w.demo?<PanelEmpty message="데모에서는 실제 동기화를 실행하지 않습니다."/>:w.syncError?<PanelEmpty message={'동기화 상태 조회 실패: '+w.syncError}/>:w.syncFolders.length?w.syncFolders.map(s=><div className="sync-folder" key={s.folderId}><strong>▱ {s.name} · {s.connected?(s.watching?'실시간 감시 + 주기 검사':'주기 검사'):'연결 안 됨'}</strong><small>동기화 {s.synced||0}개 · 자동 업로드 {s.autoUploads||0}개</small>{s.lastError&&<small className="sync-warning">검사 실패: {s.lastError}</small>}{s.missing?.length?<small className="sync-warning">누락 {s.missing.length}개 · 자동 삭제 {s.deleteEnabled?'신규 동의 · 실제 삭제 검증 후':'동의 없음'}</small>:null}<div className="sync-actions"><button className="outline" onClick={()=>void w.rescanSync(s.folderId)}>변경 사항 다시 검사</button><button className="outline" onClick={()=>void w.stopSync(s.folderId)}>자동 동기화 중지</button></div></div>):<PanelEmpty message="자동 동기화 중인 폴더가 없어요."/>}</div>
-      <button className="outline" onClick={()=>void w.refreshSync()}>↻ 동기화 상태 확인</button><hr/><h2>서버 및 로그인 상태</h2><p>{w.demo?'개발용 UI 시연 · 서버 미연결':w.overview?.connected?'서버 연결됨':w.overviewError||'서버 연결 상태 확인 중'}</p><p className="real-data-indicator">{w.demo?'실제 API를 호출하지 않습니다.':`연결 폴더 ${w.overview?.folders?.length??'—'}개 · 조회 문서 ${w.documents.length}개`}</p><button className="outline" onClick={()=>void w.refreshOverview()}>↻ 서버 데이터 불러오기</button><button className="primary" disabled={w.demo} onClick={()=>void w.api.openAuth()}>소셜 로그인·계정 관리 열기</button>
-      <hr/><h2>조용한 알림</h2><label><input type="checkbox" checked={w.focus} onChange={(e:React.ChangeEvent<HTMLInputElement>)=>w.setFocus(e.target.checked)}/> 집중 모드: 알림을 조용히 모으기</label><hr/><h2>UI 시연</h2><p>시연 모드는 npm run demo로 실행합니다. 실제 파일 업로드와 AI 분석은 수행하지 않습니다.</p></div>
+    <div className="panel related-big">{w.notices.length?w.notices.map(n=><div className="live-related-item" key={n.notification_id}><div className="live-related-copy"><strong>{n.title}</strong><p>관련 문서 {n.related_document_count}개</p><small>{new Date(n.created_at).toLocaleString('ko-KR')} · 관련 문서 {n.related_document_count}개</small></div><button className="outline" onClick={()=>void w.openNotice(n.notification_id)}>연결 이유 보기 →</button></div>):<PanelEmpty message={w.demo?'예시 관련 기록이 없습니다.':'서버에 등록된 관련 기록이 없습니다.'}/>}</div>
   </PageShell>;
 }

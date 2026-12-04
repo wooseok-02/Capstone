@@ -13,7 +13,7 @@ pushd "%ROOT%"
 if not exist "verification-logs" mkdir "verification-logs"
 echo.
 echo ===============================
-echo  KOKO v1.0.2 verification
+echo  KOKO v0.7.3 verification
  echo ===============================
 echo Project: %CD%
 echo.

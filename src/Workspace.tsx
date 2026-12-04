@@ -1,18 +1,19 @@
 import {useEffect} from 'react';
 import type * as React from 'react';
-import icon from '../assets/koko-icon.png';
 import bell from '../assets/koko-notification-bell.png';
+import appSymbol from '../assets/koko-app-symbol.webp';
+import {SettingsPage} from './workspace/SettingsPage';
 import {useWorkspaceModel,WorkspaceContext} from './workspace/useWorkspaceModel';
 import {ConnectedFolders} from './workspace/ConnectedFolders';
 import type {Page} from './workspace/model';
-import {HomePage,FolderPage,ProgressPage,ResultPage,NotificationHistoryPage,NotificationDetailPage,SearchPage,RelatedRecordsPage,SettingsPage} from './workspace/Pages';
+import {HomePage,FolderPage,ProgressPage,ResultPage,NotificationHistoryPage,NotificationDetailPage,SearchPage,RelatedRecordsPage} from './workspace/Pages';
 
 const navigation:{page:Page;label:string;icon:string}[]=[
   {page:'home',label:'작업실',icon:'⌂'},
   {page:'related',label:'관련 기록',icon:'↗'},
   {page:'search',label:'기록 검색',icon:'⌕'},
   {page:'folders',label:'파일 감지',icon:'▱'},
-  {page:'history',label:'알림 기록',icon:'🔔'},
+  {page:'history',label:'알림 내역',icon:'🔔'},
 ];
 const titles:Record<Page,string>={home:'작업실',related:'관련 기록',search:'기록 검색',folders:'파일 감지',progress:'파일 업로드',result:'처리 결과',history:'알림 내역',detail:'알림 상세',settings:'설정'};
 /** The workspace is 100% React-controlled: no legacy controller, imperative
@@ -26,17 +27,16 @@ export default function Workspace(){
   const body={home:<HomePage/>,folders:<FolderPage/>,progress:<ProgressPage/>,result:<ResultPage/>,history:<NotificationHistoryPage/>,detail:<NotificationDetailPage/>,search:<SearchPage/>,related:<RelatedRecordsPage/>,settings:<SettingsPage/>}[w.page];
   return <WorkspaceContext.Provider value={w}>
     <div className="app">
-      <header className="titlebar"><div className="winbrand"><img src={icon} alt=""/><b>코코 (KOKO)</b></div><div className="winbuttons"><button type="button" aria-label="최소화" onClick={()=>void w.api.minimizeWorkspace()}>−</button><button type="button" aria-label="닫기" onClick={()=>void w.api.closeWorkspace()}>×</button></div></header>
-      <div className="shell"><aside className="sidebar"><div className="sidebar-logo"><span className="logo-mark">♧</span><div><strong>KOKO</strong><small>나의 기록을 잇는 친구</small></div></div>
+      <header className="titlebar"><div className="winbrand"><b>KOKO</b><span className="koko-brand-caption">AI 기록 도우미</span></div><div className="winbuttons"><button type="button" aria-label="최소화" onClick={()=>void w.api.minimizeWorkspace()}>−</button><button type="button" aria-label="닫기" onClick={()=>void w.api.closeWorkspace()}>×</button></div></header>
+      <div className="shell"><aside className="sidebar"><div className="sidebar-logo"><span className="logo-mark ks-logo-mark" aria-hidden="true"><img src={appSymbol} alt=""/></span><div><strong>KOKO</strong><small>나의 기록을 잇는 친구</small></div></div>
         <div className="s-label">나의 기록 공간 <span>⌄</span></div>
         {(w.session.running||w.session.result||w.session.error)&&<button className="resume-upload" onClick={()=>w.navigate(w.session.running?'progress':'result')}>↻ {w.session.running?'진행 중인 업로드 보기':'최근 업로드 결과 보기'}</button>}
         <button className="sidebar-search" onClick={()=>w.navigate('search')}>⌕ 기록 찾아보기 <kbd>Ctrl K</kbd></button>
-        <div className="nav-head">WORKSPACE</div><nav aria-label="작업실 메뉴">{navigation.map(n=><button key={n.page} type="button" className={'nav-item'+(w.page===n.page?' active':'')} onClick={()=>w.navigate(n.page)}>
+        <div className="nav-head">WORKSPACE</div><nav aria-label="작업실 메뉴">{navigation.map(n=><button key={n.page} type="button" className={'nav-item'+((w.page===n.page||(w.page==='detail'&&n.page==='history'))?' active':'')} onClick={()=>w.navigate(n.page)}>
           <span className="nav-icon">{n.page==='history'?<img src={bell} className="koko-bell bell-nav" alt=""/>:n.icon}</span>{n.label}{n.page==='history'&&w.unread>0&&<span className="count-pill unread-badge">{w.unread}</span>}
         </button>)}</nav>
         <ConnectedFolders folders={w.overview?.folders??[]} loading={w.initializing} error={w.overviewError} selectedName={w.scan?.tree.name}/>
-        <div className="sidebar-bottom"><div className="quiet"><span className="quiet-bell"><img src={bell} className="koko-bell bell-quiet" alt=""/></span><span><b>알림은 조용히</b><small>필요할 때 열어보세요.</small></span></div>
-          <button className="settings-button" onClick={()=>w.navigate('settings')}>⚙ 설정</button><small className="footnote">{w.demo?'개발용 UI 시연 · 실제 업로드 없음':w.initializing?'서버 상태 확인 중':'실제 서버 연결 모드'}</small>
+        <div className="sidebar-bottom"><button className="settings-button" onClick={()=>w.navigate('settings')}>⚙ 설정</button><small className="footnote">{w.demo?'개발용 UI 시연 · 실제 업로드 없음':w.initializing?'서버 상태 확인 중':'실제 서버 연결 모드'}</small>
         </div>
       </aside>
       <div className="main-column">{w.demo&&<div className="dev-demo-banner">🧪 개발용 시연 모드 — 로그인·서버 연결 없음 · 예시 알림 · 실제 업로드 없음</div>}

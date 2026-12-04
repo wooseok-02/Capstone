@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useMemo,useRef,useState,useCallback} 
 import {useKokoTheme} from '../useKokoTheme';
 import {DEMO_DOCUMENTS,DEMO_NOTICES,counts,isExcluded,nodePaths,rowVersion,statStatus,stringifyError} from './model';
 import type {Page,TreeNode,ScanResponse,DocumentRow,UploadSession,Overview,Notice,NoticeDetail,SearchHit,SyncFolder,LocalAvailability} from './model';
+import {NOTICE_PAGE_SIZE,noticeTotalPages} from '../../lib/notification-pagination.ts';
 
 /** Electron Main stays the source of truth for active uploads and sync; this hook owns
  * ONLY renderer state. No imperative renderer element manipulation. */
@@ -34,6 +35,8 @@ export function useWorkspaceModel(){
   const [chosenNotice,setChosenNotice]=useState<string|null>(null);
   const [noticeDetail,setNoticeDetail]=useState<NoticeDetail|null>(null);
   const [detailLoading,setDetailLoading]=useState(false);
+  const [sourceLocation,setSourceLocation]=useState<string|null>(null);
+  const [sourceLocationNote,setSourceLocationNote]=useState<string|null>(null);
   const [searchTerm,setSearchTerm]=useState('');
   const [searchSubmitted,setSearchSubmitted]=useState('');
   const [searchResults,setSearchResults]=useState<SearchHit[]>([]);
@@ -45,10 +48,21 @@ export function useWorkspaceModel(){
   const [resultExpanded,setResultExpanded]=useState(true);
   const [documentDetail,setDocumentDetail]=useState<string|null>(null);
   const [toast,setToast]=useState('');
-  const [focus,setFocus]=useState(false);
+  const [focus,setFocusValue]=useState(false);
+  const setFocus=useCallback((enabled:boolean)=>{
+    setFocusValue(enabled);
+    void api.setAppSettings({focusEnabled:enabled}).catch((e)=>{setFocusValue(!enabled);setToast('집중 모드 저장 실패: '+String(e));});
+  },[api]);
+  useEffect(()=>{
+    let active=true;
+    void api.getAppSettings().then(p=>{if(active)setFocusValue(p.focusEnabled);}).catch(()=>{});
+    const off=api.onAppSettingsChanged(p=>{if(active)setFocusValue(p.focusEnabled);});
+    return()=>{active=false;off?.();};
+  },[api]);
   const {theme,toggleTheme}=useKokoTheme();
-  const noticeEpoch=useRef(0),searchEpoch=useRef(0),uploadEpoch=useRef(0),alive=useRef(true);
+  const noticeEpoch=useRef(0),detailEpoch=useRef(0),searchEpoch=useRef(0),uploadEpoch=useRef(0),alive=useRef(true);
   const forcedNotice=useRef(false),pollStarted=useRef<number|null>(null);
+  const demoReadIds=useRef(new Set<string>());
 
   const inform=useCallback((message:string)=>setToast(message),[]);
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),3900);return ()=>clearTimeout(t);},[toast]);
@@ -78,29 +92,64 @@ export function useWorkspaceModel(){
   },[api,demo]);
 
   const loadNotices=useCallback(async(offset=noticeOffset,filter=noticeFilter)=>{
-    const seq=++noticeEpoch.current;setNoticeLoading(true);setNoticeError(null);
-    if(demo){const demoRows=filter==='unread'?DEMO_NOTICES.filter(n=>!n.is_read):DEMO_NOTICES;
-      setNotices(demoRows.slice(offset,offset+10));setNoticeTotal(demoRows.length);setUnread(DEMO_NOTICES.filter(n=>!n.is_read).length);setNoticeOffset(offset);setNoticeLoading(false);return;}
-    try{const result=await api.notifications({limit:10,offset,unreadOnly:filter==='unread'});
+    const seq=++noticeEpoch.current;
+    const target=Math.max(0,Math.floor(offset/NOTICE_PAGE_SIZE)*NOTICE_PAGE_SIZE);
+    setNoticeLoading(true);setNoticeError(null);
+    if(demo){const allRows=DEMO_NOTICES.map(n=>({...n,is_read:n.is_read||demoReadIds.current.has(n.notification_id)}));
+      const demoRows=filter==='unread'?allRows.filter(n=>!n.is_read):allRows;
+      const max=Math.max(0,Math.ceil(demoRows.length/NOTICE_PAGE_SIZE)-1)*NOTICE_PAGE_SIZE;
+      const safeOffset=Math.min(target,max);
+      setNotices(demoRows.slice(safeOffset,safeOffset+NOTICE_PAGE_SIZE));setNoticeTotal(DEMO_NOTICES.length);
+      setUnread(allRows.filter(n=>!n.is_read).length);setNoticeOffset(safeOffset);setNoticeLoading(false);return;}
+    try{
+      let result=await api.notifications({limit:NOTICE_PAGE_SIZE,offset:target,unreadOnly:filter==='unread'});
       if(seq!==noticeEpoch.current||!alive.current)return;
-      setNotices(result.notifications);setNoticeTotal(result.total_count);setUnread(result.unread_count);setNoticeOffset(offset);
-    }catch(e){if(seq===noticeEpoch.current){setNoticeError(stringifyError(e));setNotices([]);}}
+      const pages=noticeTotalPages(result.total_count,result.unread_count,filter);
+      const safeOffset=pages?Math.min(target,(pages-1)*NOTICE_PAGE_SIZE):0;
+      if(target!==safeOffset){result=await api.notifications({limit:NOTICE_PAGE_SIZE,offset:safeOffset,unreadOnly:filter==='unread'});}
+      if(seq!==noticeEpoch.current||!alive.current)return;
+      setNotices(result.notifications);setNoticeTotal(result.total_count);setUnread(result.unread_count);setNoticeOffset(safeOffset);
+    }catch(e){if(seq===noticeEpoch.current){setNoticeError(stringifyError(e));}}
     finally{if(seq===noticeEpoch.current)setNoticeLoading(false);}
   },[api,demo,noticeOffset,noticeFilter]);
   const setNoticeView=useCallback((filter:'all'|'unread')=>{setNoticeFilter(filter);void loadNotices(0,filter);},[loadNotices]);
   const openNotice=useCallback(async(id:string)=>{
-    setChosenNotice(id);setPage('detail');setDetailLoading(true);setNoticeDetail(null);
-    const seq=++noticeEpoch.current;
-    if(demo){const n=DEMO_NOTICES.find(n=>n.notification_id===id);if(n)setNoticeDetail({...n,source_document:{document_id:'',file_name:'요구사항 정의서.md',version:1},related_documents:[{document_id:'',file_name:'3차 회의록.md',version:1,connection_reason:'예시 추천 사유'}]});setDetailLoading(false);return;}
-    try{const detail=await api.notificationDetail(id);if(seq!==noticeEpoch.current||!alive.current)return;setNoticeDetail(detail);
-      if(!detail.is_read){await api.notificationRead(id);if(seq===noticeEpoch.current){setNoticeDetail({...detail,is_read:true});setNotices(prev=>prev.map(n=>n.notification_id===id?{...n,is_read:true}:n));setUnread(n=>Math.max(0,n-1));}}
-    }catch(e){inform('알림 상세 조회 실패: '+stringifyError(e));}
-    finally{if(seq===noticeEpoch.current)setDetailLoading(false);}
-  },[api,demo,inform]);
+    const switching=chosenNotice!==id;
+    setChosenNotice(id);setPage('detail');setDetailLoading(true);setSourceLocation(null);setSourceLocationNote(null);
+    if(switching)setNoticeDetail(null);
+    const seq=++detailEpoch.current;
+    if(demo){const n=DEMO_NOTICES.find(n=>n.notification_id===id);
+      if(n){setNoticeDetail({...n,source_document:{document_id:'',file_name:'요구사항 정의서.md',version:1},related_documents:[{document_id:'',file_name:'3차 기획 회의록.md',version:1,connection_reason:'두 문서에서 알림 전달 방식에 대한 요구사항이 일치합니다.',source_excerpt:'관련 기록 발견 시 알림을 제공한다.',related_excerpt:'코코 말풍선을 통해 관련 기록을 안내한다.'},{document_id:'',file_name:'사용자 설문 결과.txt',version:1,connection_reason:'사용자의 작업 방해를 최소화하는 요구사항과 연결됩니다.',source_excerpt:'사용자의 작업 방해를 최소화한다.',related_excerpt:'사용자는 조용한 알림 방식을 선호한다.'}]});setSourceLocation('D:\\캡스톤\\기획 (시연용)');}
+      if(n&&!n.is_read&&!demoReadIds.current.has(id)){demoReadIds.current.add(id);setNoticeDetail(d=>d?{...d,is_read:true}:d);setUnread(value=>Math.max(0,value-1));setNotices(prev=>prev.map(item=>item.notification_id===id?{...item,is_read:true}:item));}
+      setDetailLoading(false);return;
+    }
+    try{
+      const detail=await api.notificationDetail(id);
+      if(seq!==detailEpoch.current||!alive.current)return;
+      setNoticeDetail(detail);
+      void api.notificationSourceLocation({documentId:detail.source_document.document_id,version:detail.source_document.version,sourceDeviceId:detail.source_device_id})
+        .then(result=>{if(seq===detailEpoch.current&&alive.current){setSourceLocation(result.path);setSourceLocationNote(result.reason||null);}})
+        .catch(()=>{if(seq===detailEpoch.current)setSourceLocationNote('현재 기기에서 위치를 확인할 수 없습니다.');});
+      if(!detail.is_read){
+        try{
+          const read=await api.notificationRead(id);
+          if(seq===detailEpoch.current&&alive.current&&read){
+            setNoticeDetail({...detail,is_read:true});
+            setNotices(prev=>prev.map(n=>n.notification_id===id?{...n,is_read:true}:n));
+            setUnread(n=>Math.max(0,n-1));
+            if(noticeFilter==='unread')void loadNotices(noticeOffset,noticeFilter);
+          }
+        }catch(e){inform('읽음 처리 실패: '+stringifyError(e));}
+      }
+    }catch(e){if(seq===detailEpoch.current)inform('알림 상세 조회 실패: '+stringifyError(e));}
+    finally{if(seq===detailEpoch.current)setDetailLoading(false);}
+  },[api,demo,inform,chosenNotice,noticeFilter,noticeOffset,loadNotices]);
+  const currentOpenNotice=useRef(openNotice);currentOpenNotice.current=openNotice;
+  const currentLoadNotices=useRef(loadNotices);currentLoadNotices.current=loadNotices;
+  const currentNoticeView=useRef({noticeOffset,noticeFilter});currentNoticeView.current={noticeOffset,noticeFilter};
   const markAllRead=useCallback(async()=>{
-    if(demo){setNotices(ns=>ns.map(n=>({...n,is_read:true})));setUnread(0);return;}
+    if(demo){for(const n of notices)demoReadIds.current.add(n.notification_id);void loadNotices(noticeOffset,noticeFilter);return;}
     await run('읽음 처리',async()=>{
-      // No bulk-read API in the current contract: explicitly mark visible unread IDs.
       for(const n of notices.filter(n=>!n.is_read))await api.notificationRead(n.notification_id);
       await loadNotices(noticeOffset,noticeFilter);
       inform('현재 페이지의 읽지 않은 알림을 처리했어요.');
@@ -213,15 +262,16 @@ export function useWorkspaceModel(){
     let disposed=false;
     const offProgress=api.onDocumentProgress(progress=>setSession(prev=>({...prev,running:prev.running||progress.stage!=='analysis',progress})));
     const offSync=api.onSyncState(()=>{void api.syncStatus().then(result=>{if(!disposed)setSyncFolders(result.folders||[]);}).catch(()=>{});});
-    const offOpen=api.onOpenNotification(id=>{forcedNotice.current=true;void openNotice(id);});
+    const offOpen=api.onOpenNotification(id=>{forcedNotice.current=true;setNoticeFilter('all');void currentLoadNotices.current(0,'all');void currentOpenNotice.current(id);});
+    const offNotices=api.onNotificationsChanged(()=>{const state=currentNoticeView.current;void currentLoadNotices.current(state.noticeOffset,state.noticeFilter);});
     void (async()=>{
-      try{const mode=await api.getAppMode();if(disposed)return;setDemo(mode.demoMode);
+      try{const mode=await api.getAppMode();if(disposed)return;setDemo(mode.demoMode);if(mode.notificationPreview&&!forcedNotice.current)setPage('history');
         const upload=await api.uploadSession();if(disposed)return;setSession(upload);
         if(!forcedNotice.current){if(upload.running)setPage('progress');
         else if(upload.result||upload.error)setPage('result');}
         if(!mode.demoMode){
           const [overviewResult,statusResult,syncResult,noticeResult]=await Promise.allSettled([
-            api.workspaceOverview(),api.workspaceStatus(),api.syncStatus(),api.notifications({limit:10,offset:0,unreadOnly:false})]);
+            api.workspaceOverview(),api.workspaceStatus(),api.syncStatus(),api.notifications({limit:NOTICE_PAGE_SIZE,offset:0,unreadOnly:false})]);
           if(disposed)return;
           if(overviewResult.status==='fulfilled'){setOverview(overviewResult.value);if(overviewResult.value.documents?.length)setDocuments(overviewResult.value.documents);}
           else setOverviewError(stringifyError(overviewResult.reason));
@@ -229,10 +279,10 @@ export function useWorkspaceModel(){
           if(syncResult.status==='fulfilled')setSyncFolders(syncResult.value.folders||[]);
           if(noticeResult.status==='fulfilled'){setNotices(noticeResult.value.notifications);setNoticeTotal(noticeResult.value.total_count);setUnread(noticeResult.value.unread_count);}
           else setNoticeError(stringifyError(noticeResult.reason));
-        }else{setNotices(DEMO_NOTICES);setNoticeTotal(DEMO_NOTICES.length);setUnread(DEMO_NOTICES.length);}
+        }else{setNotices(DEMO_NOTICES.slice(0,NOTICE_PAGE_SIZE));setNoticeTotal(DEMO_NOTICES.length);setUnread(DEMO_NOTICES.filter(n=>!n.is_read).length);}
       }catch(e){if(!disposed)inform('작업실 초기화 오류: '+stringifyError(e));}finally{if(!disposed)setInitializing(false);}
     })();
-    return()=>{disposed=true;alive.current=false;offProgress?.();offSync?.();offOpen?.();};
+    return()=>{disposed=true;alive.current=false;offProgress?.();offSync?.();offOpen?.();offNotices?.();};
     // Main owns long-running upload; one-time subscriptions must not be recreated.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
@@ -261,7 +311,7 @@ export function useWorkspaceModel(){
     if(demo||initializing)return;
     const poll=setInterval(()=>{
       // Avoid replacing a user-selected page of notices with background results.
-      if(page==='home'||page==='related'||page==='history')void loadNotices(noticeOffset,noticeFilter);
+      if(page==='home'||page==='related'||page==='history'||page==='detail')void loadNotices(noticeOffset,noticeFilter);
     },60_000);
     return()=>clearInterval(poll);
   },[demo,initializing,page,loadNotices,noticeOffset,noticeFilter]);
@@ -281,7 +331,7 @@ export function useWorkspaceModel(){
     treeRows,filePaths,excludedCount,chooseFolder,dropFolder,toggleExcluded,toggleExpanded,resetExclusions,
     overview,overviewError,refreshOverview,session,refreshUpload,refreshStatus,documents,derivedRows,metrics,statusError,busy,beginUpload,retryAll,retryOne,resultFilter,setResultFilter,resultExpanded,setResultExpanded,showDocument,documentDetail,setDocumentDetail,
     syncFolders,syncError,refreshSync,rescanSync,stopSync,
-    notices,noticeTotal,unread,noticeOffset,noticeFilter,noticeError,noticeLoading,loadNotices,setNoticeView,openNotice,markAllRead,chosenNotice,noticeDetail,detailLoading,
+    notices,noticeTotal,unread,noticeOffset,noticeFilter,noticeError,noticeLoading,loadNotices,setNoticeView,openNotice,markAllRead,chosenNotice,noticeDetail,detailLoading,sourceLocation,sourceLocationNote,
     searchTerm,setSearchTerm,searchSubmitted,searchResults,searchLoading,searchError,doSearch,localFiles,fileCheckBusy,
     download,reveal,openLocal,inform,toast,focus,setFocus,theme,toggleTheme};
 }

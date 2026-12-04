@@ -30,8 +30,22 @@ export default function Pet() {
   useEffect(() => {
     const unsubscribeMessage = window.koko?.onPetMessage((message) => tipCallback.current(message));
     const unsubscribeNotice = window.koko?.onPetNotification((item) => {
-      if (item?.id) setNotice(item);
+      if (!item?.id) return;
+      setNotice(item);
+      // A short local tone, only when the user explicitly enables sound.
+      void window.koko?.getAppSettings().then(prefs=>{
+        if(!prefs.soundEnabled||prefs.soundVolume<=0)return;
+        const context=new AudioContext();const osc=context.createOscillator();const gain=context.createGain();
+        osc.type='sine';osc.frequency.setValueAtTime(680,context.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(920,context.currentTime+0.12);
+        gain.gain.setValueAtTime(0.0001,context.currentTime);
+        gain.gain.exponentialRampToValueAtTime(Math.max(.0001,prefs.soundVolume/100*.12),context.currentTime+.02);
+        gain.gain.exponentialRampToValueAtTime(.0001,context.currentTime+.22);
+        osc.connect(gain);gain.connect(context.destination);osc.start();osc.stop(context.currentTime+.24);
+        osc.onended=()=>{void context.close();};
+      }).catch(()=>{/* OS autoplay rules may prevent the optional sound. */});
     });
+    const unsubscribeClear = window.koko?.onPetNotificationClear(()=>setNotice(null));
     const first = setTimeout(() => tipCallback.current('저를 눌러주세요!', 3500), 600);
     return () => {
       clearTimeout(first);
@@ -39,6 +53,7 @@ export default function Pet() {
       if (openTimer.current) clearTimeout(openTimer.current);
       unsubscribeMessage?.();
       unsubscribeNotice?.();
+      unsubscribeClear?.();
     };
   }, []);
 
@@ -109,10 +124,10 @@ export default function Pet() {
     <main id="pet-surface" aria-label="코코 데스크톱 펫">
       <div id="pet-tip" className={`tip${tipVisible ? ' visible' : ''}`} role="status" aria-live="polite">{tip}</div>
       {notice && <div id="pet-notification" className="pet-notification" role="status" aria-live="polite">
-        <button id="pet-notice-close" className="pet-notice-close" aria-label="말풍선 닫기" title="닫기" onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {event.stopPropagation(); setNotice(null);}}>×</button>
+        <button id="pet-notice-close" className="pet-notice-close" aria-label="말풍선 닫기" title="닫기" onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {event.stopPropagation();if(notice)window.koko?.petNotificationDismiss(notice.id);setNotice(null);}}>×</button>
         <button id="pet-notice-open" className="pet-notice-open" type="button" onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {event.stopPropagation();void openNotice();}}>
           <strong id="pet-notice-title">{notice.title || '관련 기록을 발견했어요'}</strong>
-          <small id="pet-notice-desc">{notice.description || '현재 업로드한 문서와 비슷한 기록이 있어요.'}</small>
+          <small id="pet-notice-desc">{notice.description || ''}</small>
         </button>
       </div>}
       <button id="pet" ref={petButtonRef} className={dragging ? 'dragging' : ''} type="button"

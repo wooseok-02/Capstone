@@ -1,18 +1,14 @@
 @echo off
 chcp 65001 >nul
 cd /d "%~dp0"
-if not exist "package.json" goto error
-if not exist "main.js" goto error
-if not exist "preload.js" goto error
-if not exist "renderer\pet.html" goto error
-if not exist "renderer\pet.js" goto error
-if not exist "renderer\auth.html" goto error
-if not exist "renderer\workspace.html" goto error
-if not exist "assets\koko-pet.png" goto error
-echo [OK] Files are present. Run npm start from this folder.
+for %%F in ("package.json" "main.js" "preload.js" "vite.config.ts" "tsconfig.json" "src\Workspace.tsx" "src\Auth.tsx" "src\Pet.tsx" "renderer\workspace-react.html" "renderer\auth-react.html" "renderer\pet-react.html" "assets\koko-pet.png") do (
+  if not exist %%F goto error
+)
+echo [OK] KOKO React + TypeScript source files found.
+echo Run npm install, npm run check, then npm run demo.
 pause
 exit /b 0
 :error
-echo [ERROR] Project file missing. Please extract the ZIP completely.
+echo [ERROR] A required file is missing. Unzip the full project.
 pause
 exit /b 1
