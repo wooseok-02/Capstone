@@ -16,7 +16,7 @@
 
 ```json
 {
-  "user_id": "UUID",
+  "user_id": "bigint",
   "document_version_id": "UUID",
   "file_url": "https://r2.example.com/document.md"
 }
@@ -24,7 +24,7 @@
 
 | 필드 | 타입 | 설명 |
 | --- | --- | --- |
-| user_id | UUID | 문서 소유 사용자 ID |
+| user_id | bigint | 문서 소유 사용자 ID |
 | document_version_id | UUID | 처리할 문서 버전 ID |
 | file_url | String | R2 원본 문서 조회 URL |
 
