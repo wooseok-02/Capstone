@@ -20,6 +20,13 @@ const bridge: KokoBridge = Object.freeze({
   openWorkspace: () => ipcRenderer.invoke('koko:open-workspace'),
   closeWorkspace: () => ipcRenderer.invoke('koko:close-workspace'),
   minimizeWorkspace: () => ipcRenderer.invoke('koko:minimize-workspace'),
+  toggleMaximizeWorkspace: () => ipcRenderer.invoke('koko:toggle-maximize-workspace'),
+  isWorkspaceMaximized: () => ipcRenderer.invoke('koko:is-workspace-maximized'),
+  onWorkspaceMaximizedChanged: (callback) => {
+    const handler = (_event, maximized) => { if (typeof maximized === 'boolean') callback(maximized); };
+    ipcRenderer.on('koko:workspace-maximized-changed', handler);
+    return () => ipcRenderer.removeListener('koko:workspace-maximized-changed', handler);
+  },
   resolveDroppedFolderPaths: (files) => files.map(file => {try{return webUtils.getPathForFile(file)}catch{return ''}}),
   dropWorkspaceFolder: (paths) => ipcRenderer.invoke('koko:workspace-drop-folder', paths),
   uploadSession: () => ipcRenderer.invoke('koko:workspace-upload-state'),

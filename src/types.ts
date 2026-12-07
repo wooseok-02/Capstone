@@ -70,6 +70,9 @@ export interface KokoBridge {
   onDocumentProgress(cb:(event:import('./workspace/model').ProgressEvent)=>void):()=>void;
   onOpenNotification(cb:(id:string)=>void):()=>void;
   minimizeWorkspace():Promise<unknown>;
+  toggleMaximizeWorkspace():Promise<boolean>;
+  isWorkspaceMaximized():Promise<boolean>;
+  onWorkspaceMaximizedChanged(callback:(maximized:boolean)=>void):()=>void;
   closeWorkspace():Promise<unknown>;
   openAuth():Promise<unknown>;
   openNotificationDocument(input:{documentId:string;version:number}):Promise<{opened:boolean;reason?:string|null}>;

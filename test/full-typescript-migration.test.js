@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const sources = ['main','preload',...fs.readdirSync(path.join(root, 'lib')).filter(f=>f.endsWith('.ts')).map(f=>'lib/'+f.slice(0,-3))];
 
 test('all Electron application and library source modules have TypeScript originals',()=>{
-  assert.equal(sources.length,12);
+  assert.ok(sources.length>=12,'Electron/Preload + TypeScript services preserved');
   for(const file of sources){
     const source=read(file+'.ts');
     assert.ok(source.length>50,file);

@@ -1,4 +1,4 @@
-import {useEffect} from 'react';
+import {useEffect,useState} from 'react';
 import type * as React from 'react';
 import bell from '../assets/koko-notification-bell.png';
 import appSymbol from '../assets/koko-app-symbol.webp';
@@ -20,6 +20,13 @@ const titles:Record<Page,string>={home:'작업실',related:'관련 기록',searc
  * DOM creation, or untyped renderer globals. All dynamic lists render from state. */
 export default function Workspace(){
   const w=useWorkspaceModel();
+  const [maximized,setMaximized]=useState(false);
+  useEffect(()=>{
+    let active=true;
+    void w.api.isWorkspaceMaximized().then(value=>{if(active)setMaximized(value);}).catch(()=>{});
+    const unsubscribe=w.api.onWorkspaceMaximizedChanged(value=>{if(active)setMaximized(value);});
+    return()=>{active=false;unsubscribe();};
+  },[w.api]);
   useEffect(()=>{
     const handler=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();w.navigate('search');}};
     window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);
@@ -27,7 +34,7 @@ export default function Workspace(){
   const body={home:<HomePage/>,folders:<FolderPage/>,progress:<ProgressPage/>,result:<ResultPage/>,history:<NotificationHistoryPage/>,detail:<NotificationDetailPage/>,search:<SearchPage/>,related:<RelatedRecordsPage/>,settings:<SettingsPage/>}[w.page];
   return <WorkspaceContext.Provider value={w}>
     <div className="app">
-      <header className="titlebar"><div className="winbrand"><b>KOKO</b><span className="koko-brand-caption">AI 기록 도우미</span></div><div className="winbuttons"><button type="button" aria-label="최소화" onClick={()=>void w.api.minimizeWorkspace()}>−</button><button type="button" aria-label="닫기" onClick={()=>void w.api.closeWorkspace()}>×</button></div></header>
+      <header className="titlebar"><div className="winbrand"><b>KOKO</b><span className="koko-brand-caption">AI 기록 도우미</span></div><div className="winbuttons winbuttons-right" role="group" aria-label="창 제어"><button type="button" aria-label="최소화" title="최소화" onClick={()=>void w.api.minimizeWorkspace()}>−</button><button type="button" aria-label={maximized?"이전 크기로 복원":"최대화"} title={maximized?"이전 크기로 복원":"최대화"} aria-pressed={maximized} onClick={()=>void w.api.toggleMaximizeWorkspace()}>{maximized?"❐":"□"}</button><button type="button" className="window-close" aria-label="닫기" title="닫기" onClick={()=>void w.api.closeWorkspace()}>×</button></div></header>
       <div className="shell"><aside className="sidebar"><div className="sidebar-logo"><span className="logo-mark ks-logo-mark" aria-hidden="true"><img src={appSymbol} alt=""/></span><div><strong>KOKO</strong><small>나의 기록을 잇는 친구</small></div></div>
         <div className="s-label">나의 기록 공간 <span>⌄</span></div>
         {(w.session.running||w.session.result||w.session.error)&&<button className="resume-upload" onClick={()=>w.navigate(w.session.running?'progress':'result')}>↻ {w.session.running?'진행 중인 업로드 보기':'최근 업로드 결과 보기'}</button>}

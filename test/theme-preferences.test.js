@@ -40,7 +40,8 @@ test('React workspace uses shared theme state and all renderer windows share Ele
   const pages=fs.readFileSync(path.join(root,'src/workspace/Pages.tsx'),'utf8');
   assert.match(workspace,/w\.theme==='dark'/);
   assert.match(workspace,/w\.toggleTheme\(\)/);
-  assert.match(pages,/role="switch"/);
+  const settings=fs.readFileSync(path.join(root,'src/workspace/SettingsPage.tsx'),'utf8');
+  assert.match(settings,/role="switch"/);
   const auth=fs.readFileSync(path.join(root,'src/Auth.tsx'),'utf8');
   assert.match(auth,/toggleTheme/);
   const main=fs.readFileSync(path.join(root,'main.ts'),'utf8');

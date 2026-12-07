@@ -2,6 +2,7 @@
 import { app, BrowserWindow, Menu, Tray, screen, ipcMain, nativeImage, nativeTheme, safeStorage, shell, dialog } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ApiClient } from './lib/api-client';
 import { AuthService } from './lib/auth-service';
 import { SecureTokenStore } from './lib/token-store';
@@ -317,7 +318,7 @@ function createPetWindow() {
   if (!fs.existsSync(reactPetHtml)) {
     throw new Error('React 펫 빌드가 없습니다. npm run build:ui를 실행하세요.');
   }
-  void petWindow.loadFile(reactPetHtml).then(() => {
+  void petWindow.loadURL(pathToFileURL(reactPetHtml).href).then(() => {
     // Detect an unsuccessful React render and surface an actionable error rather than an invisible pet.
     if (petWindow && !petWindow.isDestroyed() && !petReactReady) {
       petReactWatchdog = setTimeout(() => {
@@ -348,7 +349,7 @@ function createAuthWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   secureWindow(authWindow);
-  authWindow.loadFile(path.join(__dirname, 'renderer', 'react-dist', 'auth-react.html'));
+  authWindow.loadURL(pathToFileURL(path.join(__dirname, 'renderer', 'react-dist', 'auth-react.html')).href);
   authWindow.once('ready-to-show', () => authWindow?.show());
   authWindow.on('closed', () => {
     authWindow = null;
@@ -373,16 +374,19 @@ function createWorkspaceWindow() {
   workspaceWindow = new BrowserWindow({
     width, height, x: Math.round(area.x+(area.width-width)/2), y: Math.round(area.y+(area.height-height)/2),
     minWidth: Math.min(800, area.width), minHeight: Math.min(600, area.height),
-    maxWidth: 1920, maxHeight: 1080, resizable: true, maximizable: true,
+    resizable: true, maximizable: true, minimizable: true,
     frame: false, show: false, title: '코코 (KOKO) — 나의 작업실',
     backgroundColor: '#F2EFE7', icon: APP_ICON, autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname,'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   secureWindow(workspaceWindow);
-  workspaceWindow.loadFile(path.join(__dirname, 'renderer', 'react-dist', 'workspace-react.html'));
+  workspaceWindow.loadURL(pathToFileURL(path.join(__dirname, 'renderer', 'react-dist', 'workspace-react.html')).href);
   workspaceWindow.webContents.on('did-finish-load',()=>{if(pendingOpenNoticeId){workspaceWindow.webContents.send('koko:open-notification',pendingOpenNoticeId);pendingOpenNoticeId=null;}});
   workspaceWindow.once('ready-to-show', () => workspaceWindow?.show());
   workspaceWindow.on('close',(event)=>{if(!isAppQuitting&&(DEMO_MODE||!!auth?.user)&&appSettings.closeBehavior==='tray'){event.preventDefault();workspaceWindow?.hide();}});
+  const publishMaximized = () => { if(workspaceWindow && !workspaceWindow.isDestroyed())workspaceWindow.webContents.send('koko:workspace-maximized-changed',workspaceWindow.isMaximized()); };
+  workspaceWindow.on('maximize',publishMaximized);
+  workspaceWindow.on('unmaximize',publishMaximized);
   workspaceWindow.on('closed', () => { workspaceWindow = null; });
   return workspaceWindow;
 }
@@ -528,6 +532,13 @@ function registerIpc() {
   });
   ipcMain.handle('koko:close-workspace', (event) => { if(!checkWorkspaceSender(event))return false; if(appSettings.closeBehavior==='quit')app.quit();else workspaceWindow?.hide();return true; });
   ipcMain.handle('koko:minimize-workspace', (event) => { if (checkWorkspaceSender(event)) workspaceWindow?.minimize(); return true; });
+  ipcMain.handle('koko:is-workspace-maximized', (event) => { if (!checkWorkspaceSender(event)) return false; return !!workspaceWindow?.isMaximized(); });
+  ipcMain.handle('koko:toggle-maximize-workspace', (event) => {
+    if (!checkWorkspaceSender(event) || !workspaceWindow || workspaceWindow.isDestroyed()) return false;
+    if (workspaceWindow.isMaximized()) workspaceWindow.unmaximize();
+    else workspaceWindow.maximize();
+    return workspaceWindow.isMaximized();
+  });
   ipcMain.handle('koko:choose-workspace-folder', async (event) => {
     if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
     const result = await dialog.showOpenDialog(workspaceWindow, {

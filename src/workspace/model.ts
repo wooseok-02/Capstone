@@ -13,7 +13,7 @@ export interface Overview {demoMode?:boolean;connected?:boolean;folders?:FolderS
 export interface Notice {notification_id:string;is_read:boolean;title:string|null;bubble_message?:string|null;source_device_id?:string|null;created_at:string;related_document_count:number}
 export interface NoticePage {notifications:Notice[];total_count:number;unread_count:number}
 export interface NoticeDocument {document_id:string;file_name:string;version:number;connection_reason?:string;source_excerpt?:string|null;related_excerpt?:string|null}
-export interface NoticeDetail extends Notice {source_document:NoticeDocument;related_documents:NoticeDocument[]}
+export interface NoticeDetail extends Omit<Notice,'related_document_count'> {source_document:NoticeDocument;related_documents:NoticeDocument[]}
 export interface SearchHit {document_id:string;folder_id?:string;file_name:string;relative_path:string;version:number;chunk_id?:string;snippet?:string;score?:number}
 export interface SearchResponse {results:SearchHit[]}
 export interface SyncFolder {folderId:string;name:string;connected:boolean;watching?:boolean;synced?:number;autoUploads?:number;lastScan?:number|string;lastError?:string;failed?:{relative:string}[];missing?:string[];deleteEnabled?:boolean}

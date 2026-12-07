@@ -24,7 +24,7 @@ test('nine React workspace pages render by state, not legacy imperative controll
   const pages=read('src/workspace/Pages.tsx');
   for(const name of ['HomePage','FolderPage','ProgressPage','ResultPage','NotificationHistoryPage','NotificationDetailPage','SearchPage','RelatedRecordsPage','SettingsPage']) {
     assert.match(workspace,new RegExp(`<${name}\\s*\\/>`));
-    assert.match(pages,new RegExp(`export function ${name}\\(`));
+    assert.match(read(name==='SettingsPage'?'src/workspace/SettingsPage.tsx':'src/workspace/Pages.tsx'),new RegExp(`export function ${name}\\(`));
   }
   assert.match(workspace,/useWorkspaceModel\(/);
   assert.match(workspace,/WorkspaceContext\.Provider/);
@@ -32,7 +32,7 @@ test('nine React workspace pages render by state, not legacy imperative controll
   assert.match(pages,/aria-live="polite"/);
   assert.ok(!fs.existsSync(path.join(root,'src/workspace/controller.ts')));
   assert.ok(!fs.existsSync(path.join(root,'renderer/workspace.js')));
-  for(const source of [workspace,pages,read('src/workspace/useWorkspaceModel.ts')]){
+  for(const source of [workspace,pages,read('src/workspace/SettingsPage.tsx'),read('src/workspace/useWorkspaceModel.ts')]){
     assert.doesNotMatch(source,/document\.(querySelector|getElementById|createElement)|innerHTML|\.replaceChildren\(/);
     assert.doesNotMatch(source,/@ts-nocheck/);
   }
