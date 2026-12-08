@@ -57,7 +57,7 @@ test('start, demo, check and installers build TS Electron before launching',()=>
   assert.match(scripts['dist:win'],/npm run build && electron-builder/);
   assert.match(scripts['dist:mac'],/npm run build && electron-builder/);
   assert.match(scripts.pretest,/build:electron/);
-  assert.match(scripts.typecheck,/tsconfig\.json.*tsconfig\.electron\.json/);
+  assert.match(scripts.typecheck,/tsconfig\.renderer\.json.*tsconfig\.electron\.json/);
 });
 
 test('compiled JS is generated-only and excluded from Git, but included when building EXE',()=>{

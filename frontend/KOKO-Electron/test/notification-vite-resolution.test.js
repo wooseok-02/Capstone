@@ -11,7 +11,7 @@ test('React notification helpers explicitly resolve TypeScript source, never Ele
     assert.match(value, /from ['"]\.\.\/\.\.\/lib\/notification-pagination\.ts['"]/);
     assert.doesNotMatch(value, /from ['"]\.\.\/\.\.\/lib\/notification-pagination['"]/);
   }
-  const tsconfig = JSON.parse(fs.readFileSync(path.join(root, 'tsconfig.json'), 'utf8'));
+  const tsconfig = JSON.parse(fs.readFileSync(path.join(root, 'tsconfig.renderer.json'), 'utf8'));
   assert.equal(tsconfig.compilerOptions.noEmit, true);
   assert.equal(tsconfig.compilerOptions.allowImportingTsExtensions, true);
   const sharedSource = fs.readFileSync(path.join(root, 'lib/notification-pagination.ts'), 'utf8');
