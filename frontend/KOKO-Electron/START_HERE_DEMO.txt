@@ -2,7 +2,7 @@ KOKO v0.3.2 개발용 시연 모드 (로그인/백엔드 불필요)
 
 1) ZIP을 완전히 압축 해제하고 KOKO_WORK 폴더를 영문 경로로 이동하세요.
    권장: C:\Users\사용자이름\KOKO_WORK
-2) KOKO_WORK 내부에 renderer\pet.html, package.json이 있는지 확인하세요.
+2) KOKO_WORK 내부에 renderer\pet-react.html (빌드 소스), package.json이 있는지 확인하세요.
 3) KOKO_WORK 폴더에서 RUN_DEMO.cmd 더블클릭.
    또는 주소창에 cmd 입력하고 아래 순서로 실행:
        npm install

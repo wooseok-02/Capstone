@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "strict": true,
+    "noImplicitAny": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "types": ["node"]
+  },
+  "files": [
+    "lib/api-client.ts",
+    "lib/oauth-utils.ts",
+    "lib/demo-mode.ts",
+    "lib/entry-route.ts",
+    "lib/theme-preferences.ts",
+    "lib/loopback.ts",
+    "lib/token-store.ts"
+  ]
+}

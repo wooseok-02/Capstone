@@ -4,7 +4,7 @@ KOKO v0.3.1 - ERR_FILE_NOT_FOUND 해결용 ZIP
 2. 이 압축파일 안의 KOKO_WORK 폴더를 C:\Users\luffy 아래로 복사하세요.
    결과 경로: C:\Users\luffy\KOKO_WORK\package.json
    (사용자 이름이 다르면 자신의 사용자 폴더를 사용)
-3. 파일 탐색기에서 KOKO_WORK\renderer\pet.html 이 있는지 확인하세요.
+3. 파일 탐색기에서 KOKO_WORK\renderer\pet-react.html (빌드 소스) 이 있는지 확인하세요.
 4. KOKO_WORK 폴더 주소창에 cmd를 입력한 뒤 다음을 실행하세요.
    npm install
    npm test

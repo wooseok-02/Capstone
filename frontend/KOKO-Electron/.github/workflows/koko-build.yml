@@ -1,0 +1,27 @@
+name: KOKO Electron React TypeScript build
+on:
+  push:
+    branches: [main, feature/koko-frontend]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  validate:
+    name: TypeScript + Vite + Electron build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependencies (package-lock is required for reproducible CI)
+        run: npm install --no-audit --no-fund
+      - name: Typecheck, unit tests, and Vite build
+        run: npm run check
+      - name: Verify Electron runtime and packaged React entrypoints
+        run: npm run build
+      - name: Confirm all expected build artifacts exist
+        run: node scripts/verify-renderer-build.cjs
