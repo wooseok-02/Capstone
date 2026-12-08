@@ -10,7 +10,7 @@
     "build:ui": "vite build && node scripts/verify-renderer-build.cjs",
     "build": "npm run build:electron && npm run build:ui",
     "check:sources": "node scripts/check-typescript-sources.cjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "typecheck": "tsc -p tsconfig.renderer.json --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "pretest": "npm run build:electron",
     "test": "node --test",
     "check": "npm run check:sources && npm run typecheck:core && npm run typecheck && npm test && npm run build:ui",
