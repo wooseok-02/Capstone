@@ -4,6 +4,9 @@ on:
     branches: [main, feature/koko-frontend]
   pull_request:
   workflow_dispatch:
+defaults:
+  run:
+    working-directory: frontend/KOKO-Electron
 jobs:
   validate:
     name: TypeScript + Vite + Electron build (${{ matrix.os }})

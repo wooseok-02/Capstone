@@ -22,7 +22,7 @@ test('Vite build verifies all three Electron React windows and their emitted ass
   assert.match(source,/Broken asset/);
 });
 test('Windows CI runs package install and the full React + TS build workflow', () => {
-  const ci=read('.github/workflows/koko-build.yml');
+  const ci=read('../../.github/workflows/koko-build.yml');
   assert.match(ci,/windows-latest/);
   assert.match(ci,/npm run check/);
   assert.match(ci,/npm run build/);
