@@ -4,13 +4,16 @@ import numpy as np
 from langchain_core.documents import Document
 
 
-# 이미 만들어진 새 문서 벡터와 기존 문서 벡터를 비교해 상위 3개 청크를 반환한다.
+# 이미 만들어진 벡터를 비교해 코사인 유사도가 가장 높은 청크 한 쌍을 반환한다.
 def search_similar_chunks(
     new_vectors: list[list[float]],
     existing_vectors: list[list[float]],
     existing_chunks: list[Document],
+    *,
+    new_chunks: list[Document],
 ) -> list[dict[str, Any]]:
-    # 기존 벡터와 원문 청크가 같은 순서로 일대일 대응하는지 개수를 확인한다.
+    if len(new_vectors) != len(new_chunks):
+        raise ValueError("새 벡터와 청크의 개수가 일치해야 합니다.")
     if len(existing_vectors) != len(existing_chunks):
         raise ValueError("기존 벡터와 청크의 개수가 일치해야 합니다.")
 
@@ -53,26 +56,24 @@ def search_similar_chunks(
     # 부동소수점 오차로 유사도가 -1 또는 1을 아주 조금 벗어나는 것을 보정한다.
     similarities = np.clip(similarities, -1.0, 1.0)
 
-    # 기존 청크마다 가장 잘 맞는 새 청크의 점수를 사용해 같은 기존 청크의 중복 반환을 막는다.
-    best_scores = similarities.max(axis=0)
-
-    # 유사도 내림차순으로 최대 3개를 선택하며 동점이면 기존 청크 순서를 유지한다.
-    top_indices = np.argsort(-best_scores, kind="stable")[:3]
-
-    # 선택된 청크의 유사도 점수, 페이지, 원문 내용만 결과에 담는다.
-    results = []
-    for index in top_indices:
-        chunk = existing_chunks[int(index)]
-        # 기존 Unstructured 로더의 page_number를 사용하고 없으면 page 또는 None을 사용한다.
-        page = chunk.metadata.get("page_number", chunk.metadata.get("page"))
-        results.append(
-            {
-                "similarity_score": float(best_scores[index]),
-                "page": page,
-                "chunk_content": chunk.page_content,
-            }
-        )
-    return results
+    # 동점이면 기존 청크 순서를 먼저, 다음으로 새 청크 순서를 따른다.
+    scores_by_existing_chunk = similarities.T
+    existing_index, new_index = np.unravel_index(
+        scores_by_existing_chunk.argmax(), scores_by_existing_chunk.shape
+    )
+    new_chunk = new_chunks[new_index]
+    existing_chunk = existing_chunks[existing_index]
+    return [
+        {
+            "similarity_score": float(similarities[new_index, existing_index]),
+            "new_chunk_index": int(new_index),
+            "new_chunk_content": new_chunk.page_content,
+            "new_page": new_chunk.metadata.get("page_number", new_chunk.metadata.get("page")),
+            "existing_chunk_index": int(existing_index),
+            "chunk_content": existing_chunk.page_content,
+            "page": existing_chunk.metadata.get("page_number", existing_chunk.metadata.get("page")),
+        }
+    ]
 
 
 # 아직 벡터가 없는 경우 기존 임베딩 코드를 호출한 뒤 같은 검색 함수를 사용한다.
@@ -93,7 +94,10 @@ def analyze_similarity(
     if len(vectors) != len(new_chunks) + len(existing_chunks):
         raise ValueError("청크와 임베딩 결과의 개수가 일치해야 합니다.")
 
-    # 입력 순서에 맞춰 벡터를 나누고 상위 3개 기존 청크를 검색한다.
+    # 입력 순서에 맞춰 벡터를 나누고 가장 높은 점수의 청크 쌍을 찾는다.
     return search_similar_chunks(
-        vectors[: len(new_chunks)], vectors[len(new_chunks) :], existing_chunks
+        vectors[: len(new_chunks)],
+        vectors[len(new_chunks) :],
+        existing_chunks,
+        new_chunks=new_chunks,
     )

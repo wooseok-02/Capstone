@@ -36,3 +36,5 @@ print(chunks[1])
 dict_keys(['source', 'last_modified', 'orig_elements', 'languages', 'file_directory', 'filename', 'filetype', 'category', 'element_id'])
 경로,최근 수정된 날짜(시간[분]까지포함),언어, category : 제목,표 같은 종류, element_id : 요소[종류와 해당 내용 덩어리]에 식별자를 붙인 것 , orig_elements : 청킹 전 요소들
 """
+
+

@@ -8,6 +8,7 @@ class EmbeddingChunk(BaseModel):
 
     chunk_index: NonNegativeInt
     chunk_text: str
+    page_number: int | None
     embedding: list[float]
 
 

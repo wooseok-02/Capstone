@@ -1,0 +1,58 @@
+<section id="kp-data-review" aria-labelledby="kp-data-title">
+  <style>
+    #kp-data-review { display:grid; gap:var(--font-size-base); }
+    #kp-data-review .kp-panel { display:grid; gap:calc(var(--font-size-base) * .6); }
+    #kp-data-review .kp-panel[hidden] { display:none; }
+    #kp-data-review td, #kp-data-review th { overflow-wrap:anywhere; vertical-align:top; }
+  </style>
+  <h2 id="kp-data-title">문서 비교에 필요한 데이터</h2>
+  <div class="nav nav-pills" role="tablist" aria-label="데이터 확인 단계">
+    <button class="nav-link active" type="button" role="tab" id="kp-receive-tab" aria-controls="kp-receive" aria-selected="true">파일 받기</button>
+    <button class="nav-link" type="button" role="tab" id="kp-store-tab" aria-controls="kp-store" aria-selected="false">청크 저장</button>
+    <button class="nav-link" type="button" role="tab" id="kp-compare-tab" aria-controls="kp-compare" aria-selected="false">문서 비교</button>
+    <button class="nav-link" type="button" role="tab" id="kp-alert-tab" aria-controls="kp-alert" aria-selected="false">알림 생성</button>
+    <button class="nav-link" type="button" role="tab" id="kp-open-tab" aria-controls="kp-open" aria-selected="false">미정</button>
+  </div>
+  <div class="kp-panel" role="tabpanel" id="kp-receive" aria-labelledby="kp-receive-tab">
+    <h3>백엔드 → AI <code>POST /upload</code></h3>
+    <table class="table"><thead><tr><th scope="col">데이터</th><th scope="col">쓰는 곳</th></tr></thead><tbody>
+      <tr><td><code>user_id</code></td><td>파일 소유자 확인, 해당 사용자 문서만 비교</td></tr>
+      <tr><td><code>document_version_id</code></td><td>이번에 처리할 파일 버전 식별</td></tr>
+      <tr><td><code>file_name</code>, <code>download_url</code></td><td>파일 이름 확인 및 원본 다운로드</td></tr>
+      <tr><td><code>mime_type</code>, <code>expires_in</code></td><td>기존 요청의 파일 형식과 URL 유효 시간</td></tr>
+    </tbody></table>
+  </div>
+  <div class="kp-panel" role="tabpanel" id="kp-store" aria-labelledby="kp-store-tab" hidden>
+    <h3>AI → DB</h3>
+    <table class="table"><thead><tr><th scope="col">데이터</th><th scope="col">쓰는 곳</th></tr></thead><tbody>
+      <tr><td>버전 ID · 청크 순서</td><td>어느 문서 버전의 몇 번째 구절인지 연결</td></tr>
+      <tr><td>청크 원문 · 페이지 번호</td><td>관계 판정과 원문 위치 표시. 페이지는 하나, 모르면 비워 둠.</td></tr>
+      <tr><td>임베딩 벡터</td><td>다른 문서의 청크 벡터와 비교</td></tr>
+    </tbody></table>
+  </div>
+  <div class="kp-panel" role="tabpanel" id="kp-compare" aria-labelledby="kp-compare-tab" hidden>
+    <h3>AI에서 비교할 데이터</h3>
+    <table class="table"><thead><tr><th scope="col">데이터</th><th scope="col">쓰는 곳</th></tr></thead><tbody>
+      <tr><td>이번에 저장한 청크 · 기존 청크</td><td>같은 사용자의 다른 최신 문서만 비교</td></tr>
+      <tr><td>양쪽 청크 ID · 임베딩</td><td>코사인 유사도가 가장 높은 한 쌍 선택</td></tr>
+      <tr><td>최고 유사도 점수</td><td>임계값을 충족하면 LLM 판정으로 진행. 미달하면 <code>no_match</code>.</td></tr>
+    </tbody></table>
+  </div>
+  <div class="kp-panel" role="tabpanel" id="kp-alert" aria-labelledby="kp-alert-tab" hidden>
+    <h3>한 쌍의 판정 → 상세 알림과 말풍선</h3>
+    <table class="table"><thead><tr><th scope="col">데이터</th><th scope="col">쓰는 곳</th></tr></thead><tbody>
+      <tr><td>양쪽 문서 ID · 문서명 · 작성일</td><td>어떤 문서끼리 연결됐는지 표시하고 최신 원본 열기</td></tr>
+      <tr><td>양쪽 원문 구절 · 페이지</td><td>판정 근거를 보여주고 위치 안내</td></tr>
+      <tr><td>충돌 · 유사 · 반복</td><td>알림 상태 표시</td></tr>
+      <tr><td>연결 이유 · 상세 문구 · 말풍선 문구</td><td>같은 판정을 상세 화면과 짧은 말풍선에 표시</td></tr>
+    </tbody></table>
+  </div>
+  <div class="kp-panel" role="tabpanel" id="kp-open" aria-labelledby="kp-open-tab" hidden>
+    <h3>저장 여부를 정할 항목</h3>
+    <table class="table"><thead><tr><th scope="col">데이터</th><th scope="col">정할 내용</th></tr></thead><tbody>
+      <tr><td>유사도 점수</td><td>임계값 판단에 사용한 뒤 DB에도 남길지</td></tr>
+      <tr><td><code>no_match</code></td><td>백엔드에 응답한 뒤 DB에도 남길지</td></tr>
+      <tr><td>판정에 사용한 원문 구절</td><td>알림에도 복사해 둘지, 문서·청크 참조로 가져올지</td></tr>
+    </tbody></table>
+  </div>
+</section>

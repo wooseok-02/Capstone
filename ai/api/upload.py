@@ -54,6 +54,7 @@ def receive_folder_file(request: EmbeddingRequest) -> EmbeddingResponse:
                 EmbeddingChunk(
                     chunk_index=index,
                     chunk_text=chunk.page_content,
+                    page_number=chunk.metadata.get("page_number", chunk.metadata.get("page")),
                     embedding=vector,
                 )
                 for index, (chunk, vector) in enumerate(zip(chunks, vectors))
