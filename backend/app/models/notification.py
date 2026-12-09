@@ -4,14 +4,16 @@ from uuid import UUID
 from pydantic import BaseModel, StringConstraints
 
 
-ConnectionReason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class RelatedDocumentResult(BaseModel):
     """저장 서비스에서 사용하는 관련 문서 한 건."""
 
     related_document_version_id: UUID
-    connection_reason: ConnectionReason
+    connection_reason: NonBlankText
+    source_excerpt: NonBlankText
+    related_excerpt: NonBlankText
 
 
 class NotificationCreate(BaseModel):
@@ -19,4 +21,6 @@ class NotificationCreate(BaseModel):
 
     source_document_version_id: UUID
     source_device_id: UUID | None = None
+    title: NonBlankText
+    bubble_message: NonBlankText
     related_documents: tuple[RelatedDocumentResult, ...]
