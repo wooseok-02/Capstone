@@ -479,7 +479,7 @@ upload_pending → uploaded → processing → ready
 | `upload_pending` | 업로드 URL 발급됨 | `upload_url`로 PUT 후 `upload-complete` |
 | `upload_failed` | 객체가 없거나 크기가 다름 | `POST /documents`를 다시 보내 새 URL을 받아 재업로드 |
 | `uploaded` | 업로드 확인됨, AI 서버 미설정 | AI 설정 후 `upload-complete`를 다시 보내면 분석 시작 |
-| `processing` | AI 분석 중 | 상태 조회 |
+| `processing` | AI 분석 중 (청크 저장·알림 생성 포함) | 상태 조회 |
 | `ready` | 검색 가능 | 없음 |
 | `processing_failed` | 분석 실패 (`error_code` 참고) | `upload-complete`를 다시 보내면 재처리. 폴더 전체는 `retry-failed` |
 
@@ -620,7 +620,7 @@ R2 업로드·다운로드 URL은 응답으로만 주고 DB나 로그에 남기�
 }
 ```
 
-- 검색어를 AI 서버에서 벡터로 바꾼 뒤, **문서와 같은 임베딩 모델·차원**의 청크에서 코사인 거리 순으로 찾습니다. `score`는 `1 - 코사인 거리`입니다.
+- 검색어를 AI 서버에서 벡터로 바꾼 뒤, **검색어 벡터와 차원이 같은** 청크에서 코사인 거리 순으로 찾습니다. `score`는 `1 - 코사인 거리`입니다. 임베딩 모델은 하나로 고정해 쓰며, 모델을 바꾸면 모든 문서를 다시 임베딩해야 합니다.
 - 검색 대상: 내 폴더(연결 해제 제외), 문서별 `ready`인 최신 버전, 제외 경로 밖의 문서. 제외 경로를 새로 추가하면 바로 검색에서 빠집니다.
 - `snippet`은 청크 앞 300자입니다. AI 서버 미설정 `503`, 검색어 변환 실패 `502`.
 - **현재 상태:** AI 서버에 검색어 임베딩 엔드포인트가 아직 없어 `AI_EMBED_URL`이 비어 있으므로 `503`을 반환합니다. 백엔드 쪽 검색 로직은 구현·테스트되어 있습니다.
@@ -698,14 +698,14 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 - R2 삭제가 실패하면 `502`이고 DB는 그대로입니다. 같은 요청을 다시 보내면 남은 객체부터 이어서 지웁니다.
 - 다른 계정의 문서나 이미 지운 문서는 `404`입니다.
 - 이 문서가 기준인 알림은 함께 삭제되고, 관련 문서로 포함된 알림에서는 해당 항목만 삭제됩니다. 관련 항목이 하나도 남지 않은 알림은 조회되지 않습니다.
-- 분석 중(`processing`)인 문서를 지우면 AI 결과는 저장되지 않고 버려집니다.
+- 분석 중(`processing`)인 문서를 지우면 AI가 저장한 청크도 함께 삭제되고, 알림은 저장하지 않습니다.
 - 삭제 후에도 이전에 발급된 `upload_url`(최대 30분)로 올리면 R2에 객체가 남을 수 있습니다. 삭제한 문서의 URL은 더 쓰지 않아야 합니다.
 
 ## 알림
 
 기준 문서와 관련된 문서를 찾았을 때의 알림을 조회합니다.
 
-- **현재 상태:** 조회·읽음 API와 저장 서비스는 구현되어 있습니다. 실제 AI 문서 비교 API와 발생 기기 정보 전달은 아직 연결되지 않았습니다. 문서를 업로드해도 알림이 자동으로 생기지 않으며, 알림 생성용 HTTP API는 없습니다.
+- **생성 방식:** AI 서버가 `/upload` 처리 중 같은 사용자의 관련 문서를 찾아 응답의 `notification`으로 돌려주면, 백엔드가 문서를 `ready`로 바꾼 뒤 알림을 저장합니다([백엔드 ↔ AI 서버](#백엔드--ai-서버)). 알림 생성용 HTTP API는 없습니다.
 - **조회 범위:** 어느 기기에서 요청해도 내 계정의 전체 알림을 조회합니다. `source_device_id`는 문서 변경을 보고한 기기이며 조회 조건이 아닙니다.
 - **중복 방지:** 기준 문서 버전 하나에 알림은 하나입니다. 같은 알림 안에서 관련 문서 버전도 중복되지 않습니다.
 - **숨김 조건:** 관련 문서 항목이 하나도 없는 알림은 목록과 개수에서 빠지고, 상세 조회와 읽음 처리는 `404`입니다.
@@ -802,30 +802,72 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 
 ## 백엔드 ↔ AI 서버
 
-AI 서버는 백엔드만 호출하며 `Authorization: Bearer <AI_INTERNAL_TOKEN>`으로 인증합니다. 사용자 ID와 로컬 경로는 보내지 않습니다.
+AI 서버는 백엔드만 호출하며 `Authorization: Bearer <AI_INTERNAL_TOKEN>`으로 인증합니다. 로컬 경로는 보내지 않습니다. 형식은 AI 브랜치의 `Upload_API.md`를 따릅니다.
 
-**문서 처리** `POST {AI_PROCESS_URL}`: 노션 "백엔드 → AI" 문서 형식 그대로입니다. 현재 AI 서버(Modal)에서는 `/upload` 엔드포인트이며, 같은 형식으로 동작하는 것을 확인했습니다. AI 서버는 아직 토큰을 검사하지 않고, 실패 시 `error_code` 없이 `status: "failed"`만 보내므로 백엔드는 `AI_PROCESSING_FAILED`로 기록합니다.
+**문서 처리** `POST {AI_PROCESS_URL}` (현재 Modal의 `/upload`)
 
 ```json
 {
+  "user_id": 12,
   "document_version_id": "0e5c7a1b-...",
-  "file_name": "프로세스.md",
-  "mime_type": "text/markdown",
-  "download_url": "https://...",
-  "expires_in": 600
+  "file_url": "https://... (R2 Presigned GET, AI_DOWNLOAD_URL_EXPIRES초 유효)"
 }
 ```
 
-AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed`), `embedding_model`, `embedding_dim`, `chunks[{chunk_index, chunk_text, embedding}]` 또는 `error_code`를 돌려줍니다. 백엔드는 차원·숫자·순서 번호 중복을 검증하고 한 트랜잭션으로 청크를 모두 저장한 뒤에만 `ready`로 바꿉니다. PDF 추출 결과에 섞인 NUL 문자(`\x00`)는 PostgreSQL에 저장할 수 없어 백엔드가 지우고 저장합니다.
+`user_id`는 폴더 소유자(`users.id`, BIGINT)입니다. AI는 이 값으로 소유자를 검증하고 `chunks.user_id`에 저장합니다.
 
-현재 AI 서버 확인 결과 (2026-11-24, `D:\Test_Docs` 160개):
+AI는 원본을 받아 청킹·임베딩한 뒤 **청크를 DB에 직접 저장**하고, 같은 사용자의 관련 문서를 찾아 알림 내용을 만들어 같은 응답으로 돌려줍니다.
+
+응답 `200`
+
+```json
+{
+  "status": "success",
+  "document_version_id": "0e5c7a1b-...",
+  "chunk_count": 12,
+  "notification": {
+    "title": "알림 제목",
+    "bubble_message": "말풍선 문구",
+    "related_documents": [
+      {
+        "related_document_version_id": "8e7d6c5b-...",
+        "relationship_type": "conflict",
+        "connection_reason": "연결 이유",
+        "source_excerpt": "기준 문서 근거 구절",
+        "related_excerpt": "관련 문서 근거 구절"
+      }
+    ]
+  }
+}
+```
+
+관련 문서가 없거나 알림 생성이 최종 실패하면 `notification`은 `null`입니다. 처리 실패는 `500`과 `{"status": "failed", "error_code": "...", "message": "..."}`로 옵니다.
+
+백엔드 처리:
+
+1. `document_version_id`가 요청과 같고 `status`가 `success`인지 확인합니다.
+2. DB의 실제 청크 수가 `chunk_count`와 같을 때만 `ready`로 바꿉니다. 다르면 `processing_failed`(`CHUNK_COUNT_MISMATCH`)입니다.
+3. `notification`이 있으면 알림을 저장합니다. `source_device_id`는 이 버전을 등록한 기기로 백엔드가 채웁니다. 알림 형식이 틀리거나 저장에 실패해도 문서는 `ready`로 두고 로그만 남깁니다(로그에 알림 본문은 남기지 않음).
+
+`error_code`는 AI가 보낸 코드(영문·숫자·`_`, 50자 이하)를 대문자로 저장합니다. 코드가 없으면 백엔드가 정합니다.
+
+| `error_code` | 원인 |
+| --- | --- |
+| AI가 보낸 코드 (예: `DB_SAVE_FAILED`) | AI의 문서 처리·청크 저장 실패 |
+| `AI_PROCESSING_FAILED` | `status`가 `success`가 아니고 코드가 없음 |
+| `AI_HTTP_{상태 코드}` | 200이 아니고 응답에서 코드를 읽을 수 없음 |
+| `AI_UNREACHABLE` | AI 서버 연결 실패·시간 초과(`AI_TIMEOUT_SECONDS`, 기본 300초) |
+| `AI_VERSION_MISMATCH`, `AI_INVALID_RESPONSE` | 응답의 버전 ID·`chunk_count` 형식 오류 |
+| `CHUNK_COUNT_MISMATCH` | AI가 알려 준 청크 수와 DB에 저장된 수가 다름 |
+
+현재 AI 서버 확인 결과 (2026-11-24, `D:\Test_Docs` 160개, 이전 형식 기준):
 
 | 항목 | 값 |
 | --- | --- |
 | 모델 | `sentence-transformers/paraphrase-MiniLM-L3-v2`, 384차원 |
 | 처리 성공 형식 | `.md`, `.pdf`, `.docx`, `.pptx`, `.txt` |
 | 처리 실패 형식 | `.hwp` (지원하지 않음, `AI_PROCESSING_FAILED`) |
-| 처리 시간 | 문서 1개 약 2~3초(대형 PDF 6~16초). CPU·GPU 서버 차이 거의 없음 |
+| 처리 시간 | 문서 1개 약 2~3초(대형 PDF 6~16초). 알림 생성(LLM) 시간은 아직 측정 전 |
 
 **검색어 임베딩** `POST {AI_EMBED_URL}` (형식 가정, 미확정. 현재 AI 서버에 없음)
 
@@ -834,7 +876,7 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 ```
 
 ```json
-{ "embedding_model": "<문서와 같은 모델>", "embedding_dim": 384, "embedding": [0.01, -0.03] }
+{ "embedding": [0.01, -0.03] }
 ```
 
 ## DB 테이블
@@ -863,7 +905,7 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 
 ## 미정 사항
 
-- AI 결과로 알림을 생성하는 방식(`/upload` 응답에 포함할지, 별도 호출로 받을지)과 호출 시점은 AI 담당과 확정해야 합니다.
+- 알림의 `relationship_type`(`conflict`/`similar`/`duplicate`)은 저장할 컬럼이 아직 없어 저장하지 않습니다. 컬럼이 추가되면 알림 저장·조회에 반영합니다.
 - 폴더 연결 해제나 제외 경로 추가 후에도 기존 알림은 그대로 조회됩니다. 숨길지는 팀 결정이 필요합니다.
 
 - `local_path`는 설계 초안대로 평문 저장합니다. 개인정보 고지와 보관 기간은 팀 결정이 필요합니다.
@@ -874,4 +916,5 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 - URL 유효 시간(업로드·다운로드 1800초, AI용 600초)과 업로드 크기 제한(100MB)은 임시 기본값이며 환경 변수로 바꿀 수 있습니다.
 - 멱등성 기준(최신 버전과 해시·크기 비교)은 팀 확정 전입니다. 파일 삭제·이동·이름 변경은 다른 문서로 보고 기존 문서를 삭제합니다(`DELETE /documents/{document_id}`).
 - 지원 파일 형식은 미정입니다. 현재 백엔드는 형식을 제한하지 않아 `.hwp`도 등록·업로드되고 분석 단계에서 실패합니다. 지원 목록이 정해지면 등록 단계에서 거부합니다.
-- 임베딩 차원이 정해지면 `chunks.embedding`을 `vector(N)`으로 고정하고 검색 인덱스(HNSW 등)를 추가합니다. 지금은 인덱스 없이 전체 비교합니다. AI 모델을 바꾸면 기존 청크는 새 모델로 다시 분석해야 검색됩니다.
+- 임베딩 차원이 정해지면 `chunks.embedding`을 `vector(N)`으로 고정하고 검색 인덱스(HNSW 등)를 추가합니다. 지금은 인덱스 없이 전체 비교합니다. `document_versions.embedding_model`, `embedding_dim`은 새 AI 응답에 없어 채우지 않습니다. AI 모델을 바꾸면 기존 청크는 새 모델로 다시 분석해야 검색됩니다.
+- AI 처리 시간 초과(`AI_TIMEOUT_SECONDS`)는 알림 생성(LLM) 시간을 측정한 뒤 다시 정합니다.

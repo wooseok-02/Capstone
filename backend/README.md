@@ -107,7 +107,7 @@ Docker를 쓰면 PostgreSQL 설치와 스키마 실행이 자동으로 처리됩
 | 클라이언트 | Electron 데스크톱 앱 |
 | 로컬 Base URL | `http://localhost:8000` |
 | 구현된 기능 | 소셜 로그인(Google · Naver · Kakao), Electron 로그인 연동, 토큰 갱신·로그아웃, 기기 등록, 폴더 등록·조회·연결 해제, 제외 폴더 설정, 재탐색 요청, 문서 업로드(R2 Presigned URL), AI 분석 연동, 의미 기반 검색, 기기별 문서 경로, 다운로드 |
-| 연동 상태 | 원본 저장은 Cloudflare R2, 문서 분석은 Modal AI 서버(`/upload`)와 실제 연결 확인. 검색은 AI 서버에 검색어 임베딩 API가 추가되면 사용 가능 |
+| 연동 상태 | 원본 저장은 Cloudflare R2, 문서 분석은 Modal AI 서버(`/upload`). AI가 청크를 DB에 직접 저장하고 관련 문서 알림을 응답으로 주면 백엔드가 청크 수 확인 후 알림을 저장(새 형식은 AI 서버와 통합 테스트 전). 검색은 AI 서버에 검색어 임베딩 API가 추가되면 사용 가능 |
 
 ---
 
@@ -304,7 +304,7 @@ Docker로 실행한다면 이 과정은 자동으로 처리되므로 건너뜁�
 | `folder_exclusions` | 폴더 루트 기준 제외 경로 |
 | `documents`, `document_versions` | 문서와 버전별 R2 위치(`object_key`)·처리 상태 |
 | `document_locations` | 기기별 문서 경로 |
-| `chunks` | 청크 텍스트와 임베딩 벡터 (pgvector) |
+| `chunks` | 청크 텍스트와 임베딩 벡터 (pgvector). AI 서버가 직접 저장 |
 | `notifications`, `notification_items` | 관련 문서 알림과 알림별 관련 문서 |
 
 테이블별 컬럼, 제약 조건, 관계도는 [docs/DB_SCHEMA.md](docs/DB_SCHEMA.md)에 정리되어 있습니다.

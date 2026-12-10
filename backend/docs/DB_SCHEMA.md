@@ -190,8 +190,8 @@ Electron 앱 로그인에 쓰는 일회용 코드입니다. 브라우저에서 �
 | `file_modified_at` | `timestamptz` | ○ | | 로컬 파일의 수정 시각 |
 | `status` | `varchar(20)` | ✗ | `'upload_pending'` | 처리 상태 (아래 표) |
 | `error_code` | `text` | ○ | | 실패 원인 코드 (예: `AI_PROCESSING_FAILED`, `AI_HTTP_404`) |
-| `embedding_model` | `text` | ○ | | AI가 쓴 임베딩 모델 이름. AI 처리가 끝나야 채워집니다 |
-| `embedding_dim` | `integer` | ○ | | 임베딩 차원 수 |
+| `embedding_model` | `text` | ○ | | 임베딩 모델 이름. 새 AI 응답에 없어 지금은 채우지 않습니다 |
+| `embedding_dim` | `integer` | ○ | | 임베딩 차원 수. 지금은 채우지 않습니다 |
 | `created_at` | `timestamptz` | ✗ | 현재 시각 | 버전 등록 시각 |
 | `uploaded_at` | `timestamptz` | ○ | | R2 업로드 확인 시각 |
 | `processed_at` | `timestamptz` | ○ | | AI 처리 완료(또는 실패) 시각 |
@@ -210,7 +210,7 @@ Electron 앱 로그인에 쓰는 일회용 코드입니다. 브라우저에서 �
 | `upload_failed` | R2 업로드 실패 |
 | `processing_failed` | AI 분석 또는 청크 저장 실패 (`error_code` 참고) |
 
-`embedding_model`, `embedding_dim`은 검색할 때 같은 모델로 만든 청크끼리만 비교하는 데 씁니다. 모델을 바꾸면 이전 모델의 버전은 다시 분석해야 검색됩니다.
+임베딩 모델은 하나로 고정해 씁니다. 검색은 검색어 벡터와 차원이 같은 청크만 비교하며, 모델을 바꾸면 모든 문서를 다시 임베딩해야 합니다.
 
 ### `document_locations`
 
@@ -231,7 +231,7 @@ Electron 앱 로그인에 쓰는 일회용 코드입니다. 브라우저에서 �
 
 ### `chunks`
 
-AI가 문서를 나눈 조각(청크)과 그 임베딩 벡터입니다. 백엔드가 AI 응답을 받아 한 트랜잭션으로 저장합니다.
+AI가 문서를 나눈 조각(청크)과 그 임베딩 벡터입니다. **AI 서버가 DB에 직접 저장**하고, 백엔드는 저장된 청크 수가 AI 응답의 `chunk_count`와 같은지 확인한 뒤 버전을 `ready`로 바꿉니다.
 
 | 컬럼 | 타입 | NULL | 기본값 | 설명 |
 | --- | --- | --- | --- | --- |
@@ -262,6 +262,8 @@ AI가 문서를 나눈 조각(청크)과 그 임베딩 벡터입니다. 백엔�
 | `source_device_id` | `uuid` | ○ | | 원인 문서를 올린 기기. **FK** → `devices.device_id` (**SET NULL**) |
 | `created_at` | `timestamptz` | ✗ | 현재 시각 | 알림 생성 시각 |
 | `is_read` | `boolean` | ✗ | `false` | 읽음 여부 |
+| `title` | `text` | ○ | | 알림 제목 (AI·LLM 생성). 컬럼 추가 전 알림은 NULL |
+| `bubble_message` | `text` | ○ | | 펫 말풍선 문구. 컬럼 추가 전 알림은 NULL |
 
 - **UNIQUE** `(source_document_version_id)`: 같은 문서 버전으로 알림이 두 번 만들어지지 않습니다.
 
@@ -275,6 +277,8 @@ AI가 문서를 나눈 조각(청크)과 그 임베딩 벡터입니다. 백엔�
 | `notification_id` | `uuid` | ✗ | | **FK** → `notifications.notification_id` (CASCADE) |
 | `related_document_version_id` | `uuid` | ✗ | | 관련 문서 버전. **FK** → `document_versions` (CASCADE) |
 | `connection_reason` | `text` | ✗ | | 두 문서가 연결된 이유 |
+| `source_excerpt` | `text` | ○ | | 기준 문서의 근거 구절 |
+| `related_excerpt` | `text` | ○ | | 관련 문서의 근거 구절 |
 
 - **UNIQUE** `(notification_id, related_document_version_id)`
 - 관련 문서가 모두 삭제된 알림은 목록에 나오지 않습니다.
@@ -319,6 +323,7 @@ R2의 원본 파일은 DB 밖에 있으므로, 문서 삭제 API가 R2에서 `{u
 
 ## 남은 작업
 
-- **`chunks.user_id` NOT NULL**: 지금은 NULL을 허용합니다. 서버 코드가 청크 저장 시 `user_id`를 넣는 것을 확인한 뒤 NULL을 채우고 `NOT NULL`을 겁니다.
-- **`chunks.page_numbers`**: AI 응답에 페이지 정보가 추가되면 저장합니다. 그전까지는 NULL입니다.
+- **`chunks.user_id` NOT NULL**: 지금은 NULL을 허용합니다. AI 서버의 청크 저장 코드는 `user_id`를 넣으므로, 기존 NULL을 채운 뒤 `NOT NULL`을 겁니다.
+- **`chunks.page_numbers`**: AI 서버가 청크를 저장할 때 함께 넣습니다. 페이지가 없는 형식이면 NULL입니다.
+- **`notification_items.relationship_type`**: AI 응답의 관계 유형(`conflict`/`similar`/`duplicate`)을 저장할 컬럼이 아직 없습니다.
 - **`chunks.embedding` 차원 고정**: 임베딩 모델이 확정되면 `vector(N)`으로 고정하고 HNSW 등 검색 인덱스를 추가합니다.
