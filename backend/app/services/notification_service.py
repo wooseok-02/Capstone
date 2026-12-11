@@ -46,12 +46,13 @@ def create_notification(db, user_id: int, body: NotificationCreate) -> UUID | No
         with db.cursor() as cursor:
             cursor.executemany("""
                 INSERT INTO notification_items
-                    (notification_id, related_document_version_id, connection_reason, source_excerpt, related_excerpt)
-                VALUES (%s, %s, %s, %s, %s)
+                    (notification_id, related_document_version_id, relationship_type, connection_reason,
+                     source_excerpt, related_excerpt)
+                VALUES (%s, %s, %s::public.relationship_type_enum, %s, %s, %s)
                 ON CONFLICT (notification_id, related_document_version_id) DO NOTHING
                 """, [
-                (notification_id, item.related_document_version_id, item.connection_reason,
-                 item.source_excerpt, item.related_excerpt)
+                (notification_id, item.related_document_version_id, item.relationship_type.value,
+                 item.connection_reason, item.source_excerpt, item.related_excerpt)
                 for item in body.related_documents
             ])
         return notification_id
@@ -98,6 +99,7 @@ def get_notification(db, user_id: int, notification_id: UUID) -> dict:
             jsonb_build_object(
                 'document_id', related_document.document_id,
                 'file_name', related_document.file_name, 'version', related_version.version_no,
+                'relationship_type', item.relationship_type,
                 'connection_reason', item.connection_reason,
                 'source_excerpt', item.source_excerpt,
                 'related_excerpt', item.related_excerpt

@@ -57,7 +57,7 @@ class NotificationApiTest(NotificationDatabaseFixture):
         create_notification(self.db, other_user, self._sample_result(
             source_document_version_id=other_source,
             related_documents=[RelatedDocumentResult(
-                related_document_version_id=other_related, connection_reason="관련 내용",
+                related_document_version_id=other_related, relationship_type="similar", connection_reason="관련 내용",
                 source_excerpt="다른 회원의 기준 문서 구절", related_excerpt="다른 회원의 관련 문서 구절",
             )],
         ))
@@ -114,11 +114,13 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual(related["connection_reason"], "기존 연결 이유")
         self.assertIsNone(related["source_excerpt"])
         self.assertIsNone(related["related_excerpt"])
+        self.assertIsNone(related["relationship_type"])
 
     def test_detail_returns_versioned_documents_without_marking_read(self):
         related_version = self._create_version(self.folder_id, "과제 개정판.md", version_no=3)
         notification_id = self._save(related_documents=[RelatedDocumentResult(
-            related_document_version_id=related_version, connection_reason="같은 주제를 설명해요.",
+            related_document_version_id=related_version, relationship_type="similar",
+            connection_reason="같은 주제를 설명해요.",
             source_excerpt="기준 문서의 문장", related_excerpt="관련 문서의 문장",
         )])
         response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
@@ -134,6 +136,7 @@ class NotificationApiTest(NotificationDatabaseFixture):
         [related] = data["related_documents"]
         self.assertEqual(set(related), {
             "document_id", "file_name", "version", "connection_reason", "source_excerpt", "related_excerpt",
+            "relationship_type",
         })
         related_document_id = self.db.execute(
             "SELECT document_id FROM document_versions WHERE document_version_id = %s", (related_version,),
@@ -141,11 +144,29 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual(related["document_id"], str(related_document_id))
         self.assertEqual(related["file_name"], "과제 개정판.md")
         self.assertEqual(related["version"], 3)
+        self.assertEqual(related["relationship_type"], "similar")
         self.assertEqual(related["connection_reason"], "같은 주제를 설명해요.")
         self.assertEqual(related["source_excerpt"], "기준 문서의 문장")
         self.assertEqual(related["related_excerpt"], "관련 문서의 문장")
         self.assertFalse(data["is_read"])
         self.assertFalse(self._notifications()[0]["is_read"])
+
+    def test_detail_returns_all_three_relationship_types_per_document(self):
+        item = self._sample_result().related_documents[0].model_dump(mode="json")
+        related_documents = [
+            {**item, "related_document_version_id": self._create_version(self.folder_id, file_name),
+             "relationship_type": relationship_type}
+            for file_name, relationship_type in (
+                ("충돌.md", "conflict"), ("유사.md", "similar"), ("반복.md", "duplicate"),
+            )
+        ]
+        notification_id = self._save(related_documents=related_documents)
+        response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(
+            {row["file_name"]: row["relationship_type"] for row in response.json()["related_documents"]},
+            {"충돌.md": "conflict", "유사.md": "similar", "반복.md": "duplicate"},
+        )
 
     def test_blocks_access_without_login_and_other_users_detail_and_read(self):
         notification_id = self._save()

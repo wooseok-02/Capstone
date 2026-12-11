@@ -17,6 +17,7 @@ def mock_ai_result(related_version):
         "bubble_message": "이전에 공부한 스케줄링 자료가 있어요.",
         "related_documents": [{
             "related_document_version_id": str(related_version),
+            "relationship_type": "similar",
             "connection_reason": "두 문서 모두 라운드 로빈을 설명합니다.",
             "source_excerpt": "프로세스에 일정한 시간 할당량을 부여한다.",
             "related_excerpt": "각 작업은 시간 할당량만큼 CPU를 사용한다.",
@@ -83,7 +84,8 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         another_version = self._create_version(self.folder_id, "시험 노트.md")
         first_item = self._sample_result().related_documents[0]
         second_item = RelatedDocumentResult(
-            related_document_version_id=another_version, connection_reason="문맥 교환을 다룹니다.",
+            related_document_version_id=another_version, relationship_type="conflict",
+            connection_reason="문맥 교환을 다룹니다.",
             source_excerpt="CPU가 다음 프로세스에 제어권을 넘긴다.",
             related_excerpt="문맥 교환 시 프로세스의 상태를 저장한다.",
         )
@@ -106,6 +108,8 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         items = {row["related_document_version_id"]: row for row in self._items(notification_id)}
         self.assertEqual(set(items), {self.related_version, another_version})
         stored_item = items[self.related_version]
+        self.assertEqual(stored_item["relationship_type"], "similar")
+        self.assertEqual(items[another_version]["relationship_type"], "conflict")
         self.assertEqual(stored_item["connection_reason"], first_item.connection_reason)
         self.assertEqual(stored_item["source_excerpt"], first_item.source_excerpt)
         self.assertEqual(stored_item["related_excerpt"], first_item.related_excerpt)
@@ -113,7 +117,7 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         self.assertEqual(items[another_version]["related_excerpt"], second_item.related_excerpt)
         self.assertEqual(set(stored_item), {
             "notification_item_id", "notification_id", "related_document_version_id", "connection_reason",
-            "source_excerpt", "related_excerpt",
+            "source_excerpt", "related_excerpt", "relationship_type",
         })
 
     def test_saves_one_notification_and_one_item(self):
@@ -122,6 +126,21 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         [item] = self._items(notification_id)
         self.assertEqual(stored["notification_id"], notification_id)
         self.assertEqual(item["related_document_version_id"], self.related_version)
+
+    def test_database_enforces_relationship_type_enum(self):
+        notification_id = create_notification(self.db, self.user_id, self._sample_result())
+        stored = self.db.execute("""
+            SELECT relationship_type, pg_typeof(relationship_type) = 'public.relationship_type_enum'::regtype AS enum_type
+            FROM notification_items WHERE notification_id = %s
+            """, (notification_id,)).fetchone()
+        self.assertTrue(stored["enum_type"])
+        self.assertEqual(stored["relationship_type"], "similar")
+
+        with self.assertRaises(psycopg.errors.InvalidTextRepresentation), self.db.transaction():
+            self.db.execute("""
+                UPDATE notification_items SET relationship_type = 'unknown' WHERE notification_id = %s
+                """, (notification_id,))
+        self.assertEqual(self._items(notification_id)[0]["relationship_type"], "similar")
 
     def test_does_not_save_empty_results(self):
         self.assertIsNone(create_notification(self.db, self.user_id, self._sample_result(related_documents=[])))
@@ -152,7 +171,7 @@ class NotificationServiceTest(NotificationDatabaseFixture):
             for body in (
                 self._sample_result(source_document_version_id=version),
                 self._sample_result(related_documents=[RelatedDocumentResult(
-                    related_document_version_id=version, connection_reason="연결 이유",
+                    related_document_version_id=version, relationship_type="similar", connection_reason="연결 이유",
                     source_excerpt="기준 문서 구절", related_excerpt="관련 문서 구절",
                 )]),
             ):
@@ -178,7 +197,7 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         body = self._sample_result(related_documents=[
             self._sample_result().related_documents[0],
             RelatedDocumentResult(
-                related_document_version_id=another_version, connection_reason="테스트 실패",
+                related_document_version_id=another_version, relationship_type="conflict", connection_reason="테스트 실패",
                 source_excerpt="기준 문서 구절", related_excerpt="관련 문서 구절",
             ),
         ])
@@ -197,7 +216,7 @@ class NotificationServiceTest(NotificationDatabaseFixture):
         body = self._sample_result(related_documents=[
             self._sample_result().related_documents[0],
             RelatedDocumentResult(
-                related_document_version_id=another_version, connection_reason="연결 이유",
+                related_document_version_id=another_version, relationship_type="duplicate", connection_reason="연결 이유",
                 source_excerpt="기준 문서 구절", related_excerpt="관련 문서 구절",
             ),
         ])
@@ -264,6 +283,17 @@ class NotificationModelTest(unittest.TestCase):
                     with self.assertRaises(ValidationError) as error:
                         NotificationCreate(**(body | {"related_documents": [item, invalid]}))
                     self.assertEqual(error.exception.errors()[0]["loc"], ("related_documents", 1, field))
+
+    def test_requires_a_known_relationship_type_on_every_related_document(self):
+        body = {"source_document_version_id": uuid4(), **mock_ai_result(uuid4())}
+        [item] = body["related_documents"]
+        missing = {key: value for key, value in item.items() if key != "relationship_type"}
+        for invalid in (missing, item | {"relationship_type": None}, item | {"relationship_type": "unknown"},
+                        item | {"relationship_type": "SIMILAR"}):
+            with self.subTest(value=invalid.get("relationship_type", "<missing>")):
+                with self.assertRaises(ValidationError) as error:
+                    NotificationCreate(**(body | {"related_documents": [item, invalid]}))
+                self.assertEqual(error.exception.errors()[0]["loc"], ("related_documents", 1, "relationship_type"))
 
     def test_distinguishes_valid_empty_result_from_invalid_responses(self):
         body = {"source_document_version_id": uuid4(), **mock_ai_result(uuid4())}

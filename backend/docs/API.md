@@ -710,7 +710,8 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 - **중복 방지:** 기준 문서 버전 하나에 알림은 하나입니다. 같은 알림 안에서 관련 문서 버전도 중복되지 않습니다.
 - **숨김 조건:** 관련 문서 항목이 하나도 없는 알림은 목록과 개수에서 빠지고, 상세 조회와 읽음 처리는 `404`입니다.
 - **신규 알림 저장:** `title`과 펫 말풍선에 표시할 `bubble_message`는 필수입니다. 관련 문서 항목마다 `connection_reason`, `source_excerpt`, `related_excerpt`도 필수입니다. 이 값들이 누락되거나 `null`, 빈 문자열, 공백만 있는 문자열이면 입력 검증에 실패합니다. `related_documents`가 빈 배열인 정상 결과는 알림을 저장하지 않습니다.
-- **기존 알림 조회:** DB에 이미 저장된 제목, 말풍선 문구, 근거 구절이 `NULL`이면 해당 응답 필드에 `null`을 그대로 반환합니다.
+- **문서 관계 유형:** 새 알림의 관련 문서마다 `relationship_type`이 필수입니다. `conflict`(충돌), `similar`(유사), `duplicate`(반복)만 허용합니다. 값을 빼거나 `null`을 보내면 입력 검증에 실패합니다.
+- **기존 알림 조회:** DB에 제목, 말풍선 문구, 근거 구절 또는 관계 유형이 `NULL`로 저장되어 있으면 해당 응답 필드에 `null`을 그대로 반환합니다.
 
 ### 알림 목록 조회
 
@@ -774,6 +775,7 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
       "document_id": "8e7d6c5b-4a39-4281-9706-5f4e3d2c1b0a",
       "file_name": "운영체제 과제.md",
       "version": 3,
+      "relationship_type": "similar",
       "connection_reason": "두 문서 모두 라운드 로빈 스케줄링을 설명해요.",
       "source_excerpt": "프로세스마다 일정한 실행 시간을 배정한다.",
       "related_excerpt": "각 작업은 정해진 시간만큼 CPU를 사용한다."
@@ -785,6 +787,7 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 - 다운로드 URL을 발급할 때는 경로에 `document_id`, 요청 본문에 `version`을 지정합니다. 기기별 문서 경로를 조회할 때는 `document_id`와 현재 PC의 `device_id`를 사용합니다.
 - `version`은 알림을 만들 때 연결한 버전이며 최신 버전이 아닐 수 있습니다.
 - `source_excerpt`는 기준 문서, `related_excerpt`는 해당 관련 문서에서 가져온 근거 구절입니다.
+- `relationship_type`은 관련 문서마다 반환합니다. 알림 목록과 읽음 처리의 응답 형식은 동일합니다.
 - `related_documents`의 순서는 유사도 순이 아닙니다.
 - 알림이 없거나 다른 계정의 소유이거나 관련 문서가 모두 삭제됐으면 `404`입니다. `notification_id`가 UUID 형식이 아니면 `422`입니다.
 
@@ -856,8 +859,9 @@ AI는 같은 HTTP 응답으로 `document_version_id`, `status`(`success`/`failed
 | `document_locations` | 기기별 문서 경로 | PK `(document_id, device_id)` |
 | `chunks` | 청크 텍스트·벡터 | PK `chunk_id`, `(document_version_id, chunk_index)` 중복 불가, `embedding`은 차원 미고정 `vector` |
 | `notifications` | 알림 | PK `notification_id`, `user_id` → `users`, `source_document_version_id` → `document_versions`(중복 불가), `source_device_id` → `devices` |
-| `notification_items` | 알림별 관련 문서·연결 이유 | PK `notification_item_id`, `notification_id` → `notifications`, `related_document_version_id` → `document_versions`, 두 컬럼의 조합 중복 불가 |
+| `notification_items` | 알림별 관련 문서·관계 유형·연결 이유 | PK `notification_item_id`, `notification_id` → `notifications`, `related_document_version_id` → `document_versions`, 두 컬럼의 조합 중복 불가 |
 
+- `notification_items.relationship_type`은 기본값 없이 `NULL`을 허용하는 PostgreSQL ENUM입니다. 기존 DB에는 백엔드 업데이트 전에 [관계 유형 마이그레이션](../migrations/001_add_notification_relationship_type.sql)을 한 번 적용합니다.
 - 상위 행을 삭제하면 하위 행도 함께 삭제됩니다(`ON DELETE CASCADE`). 단, 기기를 삭제하면 `documents.registered_device_id`와 `notifications.source_device_id`는 `NULL`로 바뀝니다.
 - API의 `version`은 `document_versions.version_no`, 문서 등록 요청의 `modified_at`은 `file_modified_at`에 저장됩니다.
 
