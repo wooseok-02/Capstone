@@ -1,0 +1,15 @@
+<div id="kp07-progress" class="card">
+  <style>
+    #kp07-progress { display:grid; gap:calc(var(--font-size-base) * .65); }
+    #kp07-progress .progress-bar { background:var(--green); }
+    #kp07-progress .kp07-stage { display:grid; grid-template-columns:minmax(0,1fr) minmax(68px,1fr) auto; gap:8px; align-items:center; }
+  </style>
+  <div class="viz-row"><span class="viz-stat-value tabular-nums">33.3%</span><span>5 / 15개 완료</span></div>
+  <div class="progress" role="progressbar" aria-label="전체 완료율" aria-valuenow="33.3" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:33.333%"></div></div>
+  <div class="kp07-stage"><span>✅ 01 문서 처리</span><div class="progress" role="progressbar" aria-label="문서 처리" aria-valuenow="100"><div class="progress-bar" style="width:100%"></div></div><span>3 / 3</span></div>
+  <div class="kp07-stage"><span>🟢 02 저장·검색</span><div class="progress" role="progressbar" aria-label="저장·검색" aria-valuenow="50"><div class="progress-bar" style="width:50%"></div></div><span>2 / 4</span></div>
+  <div class="kp07-stage"><span>⚪ 03 관계·알림</span><div class="progress" role="progressbar" aria-label="관계·알림" aria-valuenow="0"><div class="progress-bar" style="width:0%"></div></div><span>0 / 3</span></div>
+  <div class="kp07-stage"><span>⚪ 04 API·통합</span><div class="progress" role="progressbar" aria-label="API·통합" aria-valuenow="0"><div class="progress-bar" style="width:0%"></div></div><span>0 / 3</span></div>
+  <div class="kp07-stage"><span>⚪ 05 검증·배포</span><div class="progress" role="progressbar" aria-label="검증·배포" aria-valuenow="0"><div class="progress-bar" style="width:0%"></div></div><span>0 / 2</span></div>
+  <p class="text-small">06 실DB 검증 대기 · 07 설계안</p>
+</div>

@@ -1,0 +1,92 @@
+<div id="kp07-sim" class="card">
+  <style>
+    #kp07-sim { display:grid; gap:calc(var(--font-size-base) * .65); }
+    #kp07-sim .kp07-flow { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+    #kp07-sim .kp07-active { color:var(--green); }
+  </style>
+  <div class="viz-controls">
+    <label class="form-label">예시 입력
+      <select class="form-select" data-case>
+        <option value="regular">같은 문서의 청크 2개 포함</option>
+        <option value="tie">서로 다른 문서의 점수 동점</option>
+        <option value="empty">검색 후보 없음</option>
+      </select>
+    </label>
+    <label class="form-label">예시 임계값 <output class="tabular-nums" data-threshold>0.80</output>
+      <input class="form-range" data-range type="range" min="-1" max="1" step="0.01" value="0.80">
+    </label>
+  </div>
+  <div class="kp07-flow" aria-label="처리 순서"><span>Top-3 입력</span><span aria-hidden="true">→</span><span>문서별 대표</span><span aria-hidden="true">→</span><span>임계값과 최종 선택</span></div>
+  <div class="viz-row">
+    <button class="btn btn-primary" type="button" data-next>다음 단계</button>
+    <button class="btn" type="button" data-reset>초기화</button>
+    <span class="tabular-nums" data-status aria-live="polite"></span>
+  </div>
+  <table class="table table-sm">
+    <thead><tr><th scope="col">문서 · 청크</th><th scope="col">점수</th><th scope="col">판정</th></tr></thead>
+    <tbody data-rows></tbody>
+  </table>
+  <p data-result aria-live="polite"></p>
+  <script>
+    (() => {
+      const root = document.getElementById('kp07-sim');
+      const select = root.querySelector('[data-case]');
+      const slider = root.querySelector('[data-range]');
+      const threshold = root.querySelector('[data-threshold]');
+      const next = root.querySelector('[data-next]');
+      const body = root.querySelector('[data-rows]');
+      const status = root.querySelector('[data-status]');
+      const result = root.querySelector('[data-result]');
+      const examples = {
+        regular: [['문서 A', 1, .84], ['문서 A', 4, .81], ['문서 B', 2, .80]],
+        tie: [['문서 B', 1, .80], ['문서 A', 4, .80]],
+        empty: [],
+      };
+      const stages = ['입력 후보', '문서별 최고 점수', '최종 선택'];
+      let step = 0;
+      function render() {
+        const rows = examples[select.value].map(([doc, chunk, score], index) => ({doc, chunk, score, rank: index + 1}));
+        const cutoff = Number(slider.value);
+        const reps = new Map();
+        for (const row of rows) {
+          const previous = reps.get(row.doc);
+          if (!previous || row.score > previous.score || (row.score === previous.score && row.rank < previous.rank)) {
+            reps.set(row.doc, row);
+          }
+        }
+        const winner = [...reps.values()].filter(row => row.score >= cutoff)
+          .sort((a, b) => b.score - a.score || a.rank - b.rank)[0];
+        threshold.textContent = cutoff.toFixed(2);
+        next.disabled = step === 2;
+        status.textContent = (step + 1) + '/3 · ' + stages[step] + ' · ' + (step === 0 ? rows.length + '개 청크' : reps.size + '개 문서');
+        body.replaceChildren(...rows.map(row => {
+          const tr = document.createElement('tr');
+          const verdict = step === 0 ? '검색 ' + row.rank + '위'
+            : reps.get(row.doc) !== row ? '같은 문서의 후순위 청크'
+            : step === 1 ? '대표 청크' : row === winner ? '최종 선택'
+            : row.score < cutoff ? '기준 미달' : '후순위';
+          if (step === 2 && row === winner) tr.classList.add('kp07-active');
+          for (const value of [row.doc + ' · #' + row.chunk, row.score.toFixed(2), verdict]) {
+            const cell = document.createElement('td');
+            cell.textContent = value;
+            tr.append(cell);
+          }
+          return tr;
+        }));
+        result.textContent = step !== 2 ? (rows.length === 0 ? '입력 후보 0개' : '')
+          : winner ? '작업 08 입력 · ' + winner.doc + ' / 청크 #' + winner.chunk
+          : '선택 없음 · 작업 08 호출 생략';
+      }
+      slider.addEventListener('input', render);
+      select.addEventListener('change', () => { step = 0; render(); });
+      next.addEventListener('click', () => { step = Math.min(step + 1, 2); render(); });
+      root.querySelector('[data-reset]').addEventListener('click', () => {
+        step = 0;
+        slider.value = '0.80';
+        select.value = 'regular';
+        render();
+      });
+      render();
+    })();
+  </script>
+</div>

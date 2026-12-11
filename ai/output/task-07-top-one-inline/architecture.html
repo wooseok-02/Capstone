@@ -1,0 +1,20 @@
+<div id="t07-architecture">
+<style>
+#t07-architecture{display:grid;gap:.6rem;overflow-wrap:anywhere}#t07-architecture .box{border:1px solid var(--border);border-radius:.85rem;padding:.75rem;display:grid;gap:.5rem}#t07-architecture .boundary{border-color:var(--blue)}#t07-architecture .current{border-color:var(--green)}#t07-architecture .blue{color:var(--blue)}#t07-architecture .green{color:var(--green)}#t07-architecture .arrow{text-align:center;color:var(--muted-foreground)}#t07-architecture .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}#t07-architecture .muted{background:var(--muted);color:var(--muted-foreground)}@media(max-width:520px){#t07-architecture .pair{grid-template-columns:1fr}}
+</style>
+<div class="pair">
+<div class="box boundary"><div><strong class="blue">개발자 CLI</strong><br><code>python -m service.similarity_search</code></div><p class="text-small">저장된 버전을 지정 · <code>limit=3</code></p></div>
+<div class="box boundary"><div><strong class="blue">서비스 · POST /upload</strong><br><code>receive_folder_file()</code></div><p class="text-small"><code>save_chunks()</code> 성공 직후 · <code>limit=1</code></p></div>
+</div>
+<div class="arrow">↓ 사용자 ID · 새 문서 버전 ID · 조회 상한</div>
+<div class="box boundary">
+<div><strong class="blue">공통 검색 서비스</strong><br><code>search_document_candidates(..., limit=...)</code></div>
+<div class="box current"><div><strong class="green">PostgreSQL · pgvector</strong><br><code>load_search_source()</code> · 소유권 확인<br><code>search_candidate_pairs()</code> · 코사인 거리순 정렬 후 <code>LIMIT %(limit)s</code></div></div>
+<p class="text-small">SQL 결과 → <code>SearchResult</code> · 순위, 원본 점수, 양쪽 청크, 관련 버전 ID</p>
+</div>
+<div class="arrow">↓ 호출한 경로로 반환</div>
+<div class="pair">
+<div class="box muted"><strong>개발자 · 최대 3쌍</strong><p><code>model_dump_json()</code>으로 근거와 점수 출력</p><p class="text-small">실제 원문을 비교해 초기 임계값 결정</p></div>
+<div class="box current"><strong class="green">서비스 · 최대 1쌍</strong><div><code>select_related_candidate(result, min_score=...)</code></div><div class="box"><p>기준 충족 → <code>CandidatePair</code></p><p>빈 결과·미달·미설정 → <code>None</code></p></div><p class="text-small">작업 07 응답 · 저장 결과와 <code>notification: null</code></p></div>
+</div>
+</div>

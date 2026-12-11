@@ -1,0 +1,172 @@
+<section id="kp-control-architecture" aria-labelledby="kp-control-title">
+  <header class="kp-heading">
+    <p class="text-small text-muted">Knowledge Pet · AI 서버</p>
+    <h2 id="kp-control-title">업로드와 관련 기록 알림</h2>
+  </header>
+
+  <div class="kp-boundary">
+    <p><strong>백엔드</strong> <span class="text-muted">파일 URL · 사용자 ID · 문서 버전 ID</span></p>
+    <p class="kp-boundary-edge"><span aria-hidden="true">↓</span> <code>POST /upload</code></p>
+  </div>
+
+  <div class="kp-layout" role="group" aria-label="실행 제어 및 기능별 데이터 전달">
+    <section class="kp-controller" aria-labelledby="kp-controller-title">
+      <p class="text-small kp-controller-label">실행 제어</p>
+      <h3 id="kp-controller-title">FastAPI + Python</h3>
+      <p>저장 결과와 검색 결과를 확인해 다음 기능을 직접 호출하고 응답을 결정</p>
+    </section>
+
+    <div class="kp-link kp-index-link">
+      <strong>업로드 요청</strong>
+      <span class="kp-arrow" aria-hidden="true"></span>
+    </div>
+    <section class="kp-function kp-index" aria-labelledby="kp-index-title">
+      <h3 id="kp-index-title">문서 인덱싱</h3>
+      <p class="kp-tech text-small text-muted">Unstructured · LangChain · MiniLM</p>
+      <p>원문을 청크와 벡터로 변환해 저장</p>
+      <p class="kp-data"><strong>저장 →</strong> 공용 청크 저장소</p>
+    </section>
+
+    <div class="kp-link kp-search-link">
+      <strong>저장 성공</strong>
+      <span class="kp-arrow" aria-hidden="true"></span>
+    </div>
+    <section class="kp-function kp-search" aria-labelledby="kp-search-title">
+      <h3 id="kp-search-title">관련 기록 검색</h3>
+      <p class="kp-tech text-small text-muted">PostgreSQL · pgvector</p>
+      <p>같은 사용자의 다른 문서에서 코사인 유사도가 높은 청크 쌍을 최대 3개 반환</p>
+      <p class="kp-data"><strong>조회 ←</strong> 공용 청크 저장소</p>
+    </section>
+
+    <div class="kp-link kp-notify-link">
+      <strong>후보 있음</strong>
+      <span class="text-small text-muted">원문 청크 쌍</span>
+      <span class="kp-arrow" aria-hidden="true"></span>
+    </div>
+    <section class="kp-function kp-notify" aria-labelledby="kp-notify-title">
+      <h3 id="kp-notify-title">근거 기반 알림 <span class="text-small text-muted">· 예시 설계</span></h3>
+      <p class="kp-tech text-small text-muted">LLM · Notification 스키마</p>
+      <p>원문에서 인용을 선택하고 연결 이유를 작성</p>
+      <p class="kp-data"><strong>반환 →</strong> 알림 데이터</p>
+    </section>
+  </div>
+
+  <div class="kp-responses" aria-label="백엔드 응답 분기">
+    <h3>백엔드 응답</h3>
+    <dl>
+      <div><dt>저장 실패</dt><dd><code>500</code> · 검색 전에 종료</dd></div>
+      <div><dt>후보 없음 · 검색 오류</dt><dd><code>200</code> · 저장 결과 반환</dd></div>
+      <div><dt>유효한 알림 생성 <span class="text-small text-muted">· 예시 설계</span></dt><dd><code>200</code> · 저장 결과와 알림 반환</dd></div>
+    </dl>
+  </div>
+</section>
+<style>
+  #kp-control-architecture {
+    --kp-gap: calc(var(--font-size-base, 14px) * 0.85);
+    display: grid;
+    gap: calc(var(--kp-gap) * 1.3);
+    container-type: inline-size;
+  }
+  #kp-control-architecture h2,
+  #kp-control-architecture h3,
+  #kp-control-architecture p,
+  #kp-control-architecture dl,
+  #kp-control-architecture dd { margin: 0; }
+  #kp-control-architecture strong { font-weight: 500; }
+  #kp-control-architecture .kp-heading { display: grid; gap: 0.2em; padding-inline-end: 5em; }
+  #kp-control-architecture .kp-boundary {
+    display: grid;
+    gap: 0.3em;
+    border-top: 1px solid var(--border);
+    padding-top: var(--kp-gap);
+  }
+  #kp-control-architecture .kp-boundary .text-muted { margin-inline-start: 0.45em; }
+  #kp-control-architecture .kp-boundary-edge { color: var(--muted-foreground); }
+  #kp-control-architecture .kp-layout {
+    display: grid;
+    grid-template-columns: minmax(9em, 1fr) minmax(6em, 0.65fr) minmax(0, 2fr);
+    grid-template-rows: repeat(3, auto);
+    column-gap: var(--kp-gap);
+  }
+  #kp-control-architecture .kp-controller {
+    grid-column: 1;
+    grid-row: 1 / 4;
+    display: grid;
+    align-content: center;
+    gap: 0.45em;
+    padding: var(--kp-gap);
+    background: var(--accent);
+    color: var(--accent-foreground);
+    border-radius: 0.6em;
+  }
+  #kp-control-architecture .kp-controller-label { opacity: 0.86; }
+  #kp-control-architecture .kp-link {
+    grid-column: 2;
+    display: grid;
+    align-content: center;
+    gap: 0.3em;
+  }
+  #kp-control-architecture .kp-arrow {
+    display: block;
+    position: relative;
+    height: 1px;
+    margin-inline-end: 0.15em;
+    background: var(--muted-foreground);
+  }
+  #kp-control-architecture .kp-arrow::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: 0;
+    top: -0.19em;
+    width: 0.32em;
+    height: 0.32em;
+    border-top: 1px solid var(--muted-foreground);
+    border-right: 1px solid var(--muted-foreground);
+    transform: rotate(45deg);
+  }
+  #kp-control-architecture .kp-function {
+    grid-column: 3;
+    min-width: 0;
+    display: grid;
+    gap: 0.35em;
+    padding-block: var(--kp-gap);
+  }
+  #kp-control-architecture .kp-index, #kp-control-architecture .kp-index-link { grid-row: 1; }
+  #kp-control-architecture .kp-search, #kp-control-architecture .kp-search-link { grid-row: 2; }
+  #kp-control-architecture .kp-notify, #kp-control-architecture .kp-notify-link { grid-row: 3; }
+  #kp-control-architecture .kp-search, #kp-control-architecture .kp-notify { border-top: 1px solid var(--border); }
+  #kp-control-architecture .kp-data { color: var(--muted-foreground); }
+  #kp-control-architecture .kp-data strong { color: var(--foreground); }
+  #kp-control-architecture .kp-responses {
+    display: grid;
+    gap: 0.35em;
+    border-top: 1px solid var(--border);
+    padding-top: var(--kp-gap);
+  }
+  #kp-control-architecture .kp-responses dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+    gap: 0.2em 1em;
+    padding-block: 0.3em;
+  }
+  @container (max-width: 530px) {
+    #kp-control-architecture .kp-layout { display: flex; flex-direction: column; }
+    #kp-control-architecture .kp-link {
+      display: flex;
+      align-items: center;
+      gap: 0.45em;
+      padding: var(--kp-gap) 0 0.35em;
+    }
+    #kp-control-architecture .kp-arrow { display: none; }
+    #kp-control-architecture .kp-link::before { content: "↓"; }
+    #kp-control-architecture .kp-function {
+      border-top: 0;
+      border-inline-start: 1px solid var(--border);
+      padding: 0.2em 0 0.2em var(--kp-gap);
+      margin-inline-start: 0.35em;
+    }
+  }
+  @container (max-width: 350px) {
+    #kp-control-architecture .kp-responses dl > div { grid-template-columns: 1fr; }
+  }
+</style>

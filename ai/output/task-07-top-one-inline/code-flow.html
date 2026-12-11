@@ -1,0 +1,10 @@
+<div id="t07-flow" class="card">
+<style>
+#t07-flow{display:grid;gap:.6rem}#t07-flow .flow{border:1px solid var(--border);border-radius:.75rem;padding:.7rem;overflow-wrap:anywhere}#t07-flow .active{border-color:var(--green)}#t07-flow .arrow{text-align:center;color:var(--muted-foreground)}#t07-flow .flow p+p{margin-top:.25rem}
+</style>
+<div class="flow"><p><strong>개발자 관찰 · 예시</strong></p><div class="viz-row"><span>1위 A · 0.91</span><span>2위 A · 0.86</span><span>3위 B · 0.81</span></div></div>
+<div class="arrow">↓ 점수·근거 비교 후 기준 설정</div>
+<div class="flow active"><p><strong>서비스 · DB에서 1위 한 쌍 수신</strong></p><p><code>select_related_candidate()</code> · 원본 점수 <code>0.91</code> ≥ 예시 기준 <code>0.90</code></p></div>
+<div class="arrow">↓ 기존 객체 반환</div>
+<div class="flow"><p><strong>CandidatePair</strong></p><p><code>source</code> 새 문서 근거 · <code>related</code> 과거 문서 근거와 버전 ID</p></div>
+</div>

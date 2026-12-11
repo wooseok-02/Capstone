@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt
+from pydantic import BaseModel, ConfigDict, NonNegativeInt, PositiveInt, Field
 
 
 class EmbeddingChunk(BaseModel):
@@ -30,3 +30,33 @@ class EmbeddingFailedResponse(BaseModel):
 
 
 EmbeddingResponse = EmbeddingSuccessResponse | EmbeddingFailedResponse
+from uuid import UUID  # 파일 상단에 추가
+
+
+class RelatedDocument(BaseModel):
+    related_document_version_id: UUID
+    relationship_type: Literal["conflict", "similar", "duplicate"]
+    connection_reason: str
+    source_excerpt: str
+    related_excerpt: str
+
+
+class Notification(BaseModel):
+    title: str
+    bubble_message: str
+    related_documents: list[RelatedDocument] = Field(max_length=1)
+
+
+class UploadSuccessResponse(BaseModel):
+    status: Literal["success"] = "success"
+    document_version_id: UUID
+    chunk_count: NonNegativeInt
+    notification: Notification | None = None
+
+
+class UploadFailedResponse(BaseModel):
+    status: Literal["failed"] = "failed"
+    document_version_id: UUID
+    error_code: Literal["DOCUMENT_PROCESSING_FAILED", "DB_SAVE_FAILED"]
+    message: str
+    notification: None = None

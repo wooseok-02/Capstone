@@ -1,0 +1,152 @@
+<section id="kp-nested-cards" aria-labelledby="kp-nc-control">
+  <header class="kp-control-heading">
+    <h2 id="kp-nc-control"><i data-lucide="workflow" aria-hidden="true"></i>FastAPI + Python</h2>
+    <span class="kp-muted">실행 제어</span>
+  </header>
+
+  <section class="kp-function" aria-labelledby="kp-nc-index">
+    <header class="kp-function-heading">
+      <h3 id="kp-nc-index">Document Indexing</h3>
+      <p class="kp-muted">문서 인덱싱</p>
+    </header>
+    <div class="kp-pipeline" role="group" aria-label="로드 후 청킹, 청킹 후 임베딩">
+      <div class="kp-technology"><strong>Loader</strong><span>Unstructured</span></div>
+      <span class="kp-inline-arrow" aria-hidden="true"></span>
+      <div class="kp-technology"><strong>Chunking</strong><span>LangChain</span></div>
+      <span class="kp-inline-arrow" aria-hidden="true"></span>
+      <div class="kp-technology"><strong>Embedding</strong><span>MiniLM</span></div>
+    </div>
+    <div class="kp-connector" aria-hidden="true"><span>↓</span></div>
+    <div class="kp-technology kp-storage">
+      <i data-lucide="database" aria-hidden="true"></i>
+      <strong>PostgreSQL + pgvector</strong>
+      <span>청크와 임베딩 저장</span>
+    </div>
+  </section>
+
+  <div class="kp-connector"><span aria-hidden="true">↓</span> 저장 성공 시</div>
+
+  <section class="kp-function" aria-labelledby="kp-nc-search">
+    <header class="kp-function-heading">
+      <h3 id="kp-nc-search">Similarity Search</h3>
+      <p class="kp-muted">관련 기록 검색</p>
+    </header>
+    <div class="kp-pair">
+      <div class="kp-technology"><strong>pgvector</strong><span>코사인 유사도 검색</span></div>
+      <div class="kp-technology"><strong>User Filtering</strong><span>같은 사용자의 다른 문서만 검색</span></div>
+    </div>
+    <p class="kp-caption">검색 후보 · 청크 쌍 최대 3개</p>
+  </section>
+
+  <div class="kp-connector"><span aria-hidden="true">↓</span> 후보가 있을 때</div>
+
+  <section class="kp-function" aria-labelledby="kp-nc-notify">
+    <header class="kp-function-heading">
+      <div class="kp-title-row">
+        <h3 id="kp-nc-notify">Notification Generation</h3>
+        <span class="kp-muted">예시 설계</span>
+      </div>
+      <p class="kp-muted">근거 기반 알림 생성</p>
+    </header>
+    <div class="kp-notification" role="group" aria-label="LLM 생성 결과를 알림 스키마로 구조화">
+      <div class="kp-technology"><strong>LLM</strong><span>원문 인용 및 연결 이유 생성</span></div>
+      <span class="kp-inline-arrow" aria-hidden="true"></span>
+      <div class="kp-technology"><strong>Notification Schema</strong><span>알림 응답 구조화</span></div>
+    </div>
+  </section>
+</section>
+<style>
+  #kp-nested-cards {
+    --kp-unit: var(--font-size-base, 14px);
+    --kp-pad: calc(var(--kp-unit) * 0.95);
+    --kp-gap: calc(var(--kp-unit) * 0.55);
+    --kp-blue: var(--blue, light-dark(#597bb9, #88a8db));
+    display: grid;
+    gap: var(--kp-gap);
+    padding: var(--kp-pad);
+    border: 1px solid var(--kp-blue);
+    border-radius: calc(var(--kp-unit) * 0.9);
+    box-sizing: border-box;
+    color: var(--foreground);
+    background: var(--background);
+    container-type: inline-size;
+  }
+  #kp-nested-cards :is(h2, h3, p) { margin: 0; }
+  #kp-nested-cards :is(h2, h3, strong) { font-weight: 500; }
+  #kp-nested-cards .kp-control-heading,
+  #kp-nested-cards .kp-title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.2em 0.9em;
+  }
+  #kp-nested-cards .kp-control-heading {
+    align-items: center;
+    padding-bottom: var(--kp-pad);
+    margin-bottom: var(--kp-gap);
+    border-bottom: 1px solid var(--border);
+  }
+  #kp-nested-cards .kp-control-heading > h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.45em;
+  }
+  #kp-nested-cards .kp-control-heading :is(svg, i) { color: var(--kp-blue); flex: none; }
+  #kp-nested-cards .kp-function {
+    display: grid;
+    gap: var(--kp-gap);
+    padding: var(--kp-pad);
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    border-radius: calc(var(--kp-unit) * 0.65);
+  }
+  #kp-nested-cards .kp-function-heading { display: grid; gap: 0.22em; }
+  #kp-nested-cards .kp-pipeline,
+  #kp-nested-cards .kp-pair,
+  #kp-nested-cards .kp-notification { display: grid; gap: var(--kp-gap); }
+  #kp-nested-cards .kp-pipeline { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); }
+  #kp-nested-cards .kp-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #kp-nested-cards .kp-notification { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+  #kp-nested-cards .kp-technology {
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    gap: 0.3em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: 0.65em 0.5em;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--kp-unit) * 0.55);
+    background: var(--muted);
+    color: var(--foreground);
+    text-align: center;
+  }
+  #kp-nested-cards .kp-storage {
+    padding-block: 0.65em;
+    background: var(--background);
+  }
+  #kp-nested-cards .kp-storage :is(i, svg) { margin-bottom: 0.15em; }
+  #kp-nested-cards .kp-muted,
+  #kp-nested-cards .kp-technology > span,
+  #kp-nested-cards .kp-inline-arrow,
+  #kp-nested-cards .kp-connector,
+  #kp-nested-cards .kp-caption { color: var(--muted-foreground); }
+  #kp-nested-cards .kp-inline-arrow { place-self: center; }
+  #kp-nested-cards .kp-inline-arrow::before { content: "→"; }
+  #kp-nested-cards .kp-connector {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5em;
+    padding-block: 0.2em;
+    text-align: center;
+  }
+  #kp-nested-cards .kp-caption { text-align: center; }
+  @container (max-width: 380px) {
+    #kp-nested-cards .kp-pipeline,
+    #kp-nested-cards .kp-notification { grid-template-columns: minmax(0, 1fr); gap: 0.2em; }
+    #kp-nested-cards .kp-inline-arrow::before { content: "↓"; }
+  }
+</style>

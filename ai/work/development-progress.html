@@ -1,0 +1,154 @@
+<section id="capstone-progress-dashboard" aria-labelledby="capstone-progress-heading">
+  <h2 id="capstone-progress-heading">개발 진행률</h2>
+  <div class="progress-summary">
+    <div class="progress-line">
+      <span>전체 진행률</span>
+      <span class="tabular-nums" data-total aria-live="polite" aria-atomic="true">3 / 10 완료 · 30%</span>
+    </div>
+    <div class="progress overall" role="progressbar" aria-label="전체 진행률" aria-valuenow="30" aria-valuemin="0" aria-valuemax="100">
+      <div class="progress-bar" style="width:30%"></div>
+    </div>
+  </div>
+  <ol class="progress-stages" aria-label="단계별 진행률">
+    <li data-stage data-size="3">
+      <div class="progress-line">
+        <span>1단계 <span class="text-small text-muted">작업 01–03</span></span>
+        <span class="stage-status tabular-nums" data-state="done"><span data-icon aria-hidden="true">✓</span> <span data-status>완료</span> · <span data-count>3 / 3 · 100%</span></span>
+      </div>
+      <div class="progress" role="progressbar" aria-label="1단계 진행률" aria-valuenow="100" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:100%"></div></div>
+    </li>
+    <li data-stage data-size="4">
+      <div class="progress-line">
+        <span>2단계 <span class="text-small text-muted">작업 04–07</span></span>
+        <span class="stage-status tabular-nums" data-state="active"><span data-icon aria-hidden="true">◐</span> <span data-status>진행 중</span> · <span data-count>0 / 4 · 0%</span></span>
+      </div>
+      <div class="progress" role="progressbar" aria-label="2단계 진행률" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:0%"></div></div>
+    </li>
+    <li data-stage data-size="3">
+      <div class="progress-line">
+        <span>3단계 <span class="text-small text-muted">작업 08–10</span></span>
+        <span class="stage-status tabular-nums" data-state="pending"><span data-icon aria-hidden="true">○</span> <span data-status>대기</span> · <span data-count>0 / 3 · 0%</span></span>
+      </div>
+      <div class="progress" role="progressbar" aria-label="3단계 진행률" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:0%"></div></div>
+    </li>
+  </ol>
+  <p data-current>현재 작업 04</p>
+  <div class="viz-controls">
+    <button class="btn" type="button" data-previous aria-label="이전, 마지막 작업 완료 취소">이전</button>
+    <button class="btn btn-primary" type="button" data-complete>작업 완료</button>
+  </div>
+</section>
+<style>
+  #capstone-progress-dashboard { display: grid; gap: calc(var(--font-size-base, 14px) * 0.8); }
+  #capstone-progress-dashboard h2 { margin: 0; }
+  #capstone-progress-dashboard .progress-line {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.25em 1em;
+    flex-wrap: wrap;
+    margin-bottom: 0.35em;
+  }
+  #capstone-progress-dashboard .progress-stages {
+    display: grid;
+    gap: 0.8em;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  #capstone-progress-dashboard .progress {
+    background: var(--muted, #80808030);
+    height: 0.4em;
+    overflow: hidden;
+    border-radius: 1em;
+  }
+  #capstone-progress-dashboard .overall { height: 0.65em; }
+  #capstone-progress-dashboard .progress-bar {
+    background: var(--green, light-dark(#158044, #55c786));
+    height: 100%;
+  }
+  #capstone-progress-dashboard [data-state="done"] [data-icon] { color: var(--green, light-dark(#158044, #55c786)); }
+  #capstone-progress-dashboard [data-state="active"] [data-icon] { color: var(--blue, currentColor); }
+  #capstone-progress-dashboard p { margin: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    #capstone-progress-dashboard .progress-bar { transition: width 180ms ease; }
+  }
+</style>
+<script>
+  (() => {
+    const dashboard = document.getElementById("capstone-progress-dashboard");
+    const stages = Array.from(dashboard.querySelectorAll("[data-stage]"));
+    const total = stages.reduce((sum, stage) => sum + Number(stage.dataset.size), 0);
+    const previous = dashboard.querySelector("[data-previous]");
+    const complete = dashboard.querySelector("[data-complete]");
+    const initialCompleted = 3;
+    let completed = initialCompleted;
+
+    function updateBar(bar, percentage) {
+      bar.setAttribute("aria-valuenow", String(percentage));
+      bar.querySelector(".progress-bar").style.width = percentage + "%";
+    }
+
+    function render() {
+      const percentage = Math.round(completed / total * 100);
+      dashboard.querySelector("[data-total]").textContent = completed + " / " + total + " 완료 · " + percentage + "%";
+      updateBar(dashboard.querySelector(".overall"), percentage);
+
+      let stageStart = 0;
+      for (const stage of stages) {
+        const size = Number(stage.dataset.size);
+        const count = Math.min(size, Math.max(0, completed - stageStart));
+        const stagePercentage = Math.round(count / size * 100);
+        let state = "pending";
+        let icon = "○";
+        let label = "대기";
+        if (count === size) {
+          state = "done";
+          icon = "✓";
+          label = "완료";
+        } else if (completed >= stageStart) {
+          state = "active";
+          icon = "◐";
+          label = "진행 중";
+        }
+        stage.querySelector(".stage-status").dataset.state = state;
+        stage.querySelector("[data-icon]").textContent = icon;
+        stage.querySelector("[data-status]").textContent = label;
+        stage.querySelector("[data-count]").textContent = count + " / " + size + " · " + stagePercentage + "%";
+        updateBar(stage.querySelector(".progress"), stagePercentage);
+        stageStart += size;
+      }
+
+      dashboard.querySelector("[data-current]").textContent = completed === total
+        ? "모든 작업 완료"
+        : "현재 작업 " + String(completed + 1).padStart(2, "0");
+      previous.disabled = completed === 0;
+      complete.disabled = completed === total;
+    }
+
+    function restore(snapshot) {
+      const value = snapshot?.modelContent?.completedTasks;
+      if (Number.isInteger(value) && value >= 0 && value <= total) completed = value;
+      render();
+    }
+
+    function advance(delta) {
+      const next = Math.min(total, Math.max(0, completed + delta));
+      if (next === completed) return;
+      completed = next;
+      render();
+      window.openai?.setWidgetState?.({
+        modelContent: { completedTasks: completed, totalTasks: total },
+        privateContent: null
+      })?.catch(() => {});
+    }
+
+    previous.addEventListener("click", () => advance(-1));
+    complete.addEventListener("click", () => advance(1));
+    window.addEventListener("openai:set_globals", event => {
+      const snapshot = event.detail?.globals?.widgetState;
+      if (snapshot) restore(snapshot);
+    });
+    restore(window.openai?.widgetState);
+  })();
+</script>

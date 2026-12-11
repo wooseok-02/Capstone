@@ -1,0 +1,48 @@
+<div id="kp07-checklist" class="card">
+  <style>
+    #kp07-checklist { display:grid; gap:calc(var(--font-size-base) * .45); }
+    #kp07-checklist .progress-bar { background:var(--green); }
+    #kp07-checklist label:has(input:checked) span { text-decoration:line-through; }
+  </style>
+  <div class="viz-row"><span class="viz-stat-value tabular-nums" data-percent>0%</span><span data-count>0 / 5개 점검</span></div>
+  <div class="progress" role="progressbar" aria-label="작업 07 점검률" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:0%"></div></div>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">작업 06의 실제 검색 결과에서 Top-3와 점수를 확인했다</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">같은 문서의 대표 청크 기준과 동점 규칙을 확인했다</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">실제 검색 사례를 검토하고 적용 임계값을 결정했다</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">빈 목록·경곗값·동점 테스트가 통과했다</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">선별 결과 0~1개와 작업 08에 넘길 근거 쌍을 확인했다</span></label>
+  <div class="viz-row">
+    <button class="btn btn-primary" type="button" data-confirm disabled>완료 확인</button>
+    <button class="btn" type="button" data-reset>초기화</button>
+  </div>
+  <p class="text-small" data-note aria-live="polite"></p>
+  <script>
+    (() => {
+      const root = document.getElementById('kp07-checklist');
+      const items = Array.from(root.querySelectorAll('input[type="checkbox"]'));
+      const progress = root.querySelector('[role="progressbar"]');
+      const confirm = root.querySelector('[data-confirm]');
+      const note = root.querySelector('[data-note]');
+      const pending = '개인 점검 · 프로젝트 진행률은 채팅에서 완료를 확인한 뒤 반영합니다.';
+      function render() {
+        const count = items.filter(item => item.checked).length;
+        const percent = Math.round(100 * count / items.length);
+        root.querySelector('[data-percent]').textContent = percent + '%';
+        root.querySelector('[data-count]').textContent = count + ' / ' + items.length + '개 점검';
+        progress.setAttribute('aria-valuenow', String(percent));
+        progress.querySelector('.progress-bar').style.width = percent + '%';
+        confirm.disabled = count !== items.length;
+        note.textContent = pending;
+      }
+      for (const item of items) item.addEventListener('change', render);
+      root.querySelector('[data-reset]').addEventListener('click', () => {
+        for (const item of items) item.checked = false;
+        render();
+      });
+      confirm.addEventListener('click', () => {
+        note.textContent = '개인 점검 완료 · 작업 결과를 채팅에 남기면 프로젝트 진행률에 반영할 수 있습니다.';
+      });
+      render();
+    })();
+  </script>
+</div>

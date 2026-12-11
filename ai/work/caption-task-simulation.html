@@ -1,0 +1,59 @@
+<section id="caption-task-sim" aria-labelledby="caption-sim-title">
+  <h3 id="caption-sim-title">작업 등록 시뮬레이션</h3>
+  <div class="viz-controls" role="group" aria-label="요청 시나리오">
+    <button type="button" class="btn" data-mode="new" aria-pressed="true">첫 등록</button>
+    <button type="button" class="btn" data-mode="repeat" aria-pressed="false">같은 영상 재요청</button>
+  </div>
+  <ol aria-label="요청 처리 단계">
+    <li data-node="0" aria-current="step">요청 검증</li>
+    <li data-node="1">DB 처리</li>
+    <li data-node="2">응답</li>
+  </ol>
+  <div class="card" aria-live="polite" aria-atomic="true">
+    <p data-status><strong>1 / 3 · 요청 검증</strong></p>
+    <p data-message>FastAPI가 video_id를 UUID로 검증합니다.</p>
+    <p class="text-small text-muted" data-count>저장된 작업 · 0건</p>
+  </div>
+  <div class="viz-controls">
+    <button type="button" class="btn" data-back disabled>이전</button>
+    <button type="button" class="btn btn-primary" data-next>다음</button>
+  </div>
+</section>
+<style>
+  #caption-task-sim { display:grid; gap:.55em; }
+  #caption-task-sim :is(h3,p,ol) { margin:0; }
+  #caption-task-sim strong { font-weight:500; }
+  #caption-task-sim ol { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.4em; list-style:none; padding:0; }
+  #caption-task-sim li { text-align:center; padding:.35em .2em; border-bottom:2px solid var(--border); }
+  #caption-task-sim li[aria-current="step"] { border-color:var(--blue); }
+  #caption-task-sim .card p+p { margin-top:.25em; }
+</style>
+<script>
+  (() => {
+    const root = document.getElementById("caption-task-sim");
+    const choices = Array.from(root.querySelectorAll("[data-mode]"));
+    const nodes = Array.from(root.querySelectorAll("[data-node]"));
+    const back = root.querySelector("[data-back]");
+    const next = root.querySelector("[data-next]");
+    const steps = ["요청 검증","DB 처리","응답"];
+    const messages = {
+      new: ["FastAPI가 video_id를 UUID로 검증합니다.", "동일 영상의 작업이 없어 대기 작업을 한 건 저장합니다.", "HTTP 202 · job_id와 queued 상태를 반환합니다."],
+      repeat: ["이미 작업이 등록된 video_id를 다시 요청합니다.", "고유 제약이 중복 등록을 막고, 기존 작업을 조회합니다.", "HTTP 200 · 기존 job_id와 현재 상태를 반환합니다."]
+    };
+    let mode = "new";
+    let step = 0;
+    function update() {
+      for (const choice of choices) choice.setAttribute("aria-pressed", String(choice.dataset.mode === mode));
+      nodes.forEach((node, index) => node.setAttribute("aria-current", index === step ? "step" : "false"));
+      root.querySelector("[data-status] strong").textContent = (step + 1) + " / 3 · " + steps[step];
+      root.querySelector("[data-message]").textContent = messages[mode][step];
+      root.querySelector("[data-count]").textContent = "저장된 작업 · " + Number(mode === "repeat" || step > 0) + "건";
+      back.disabled = step === 0;
+      next.disabled = step === steps.length - 1;
+    }
+    for (const choice of choices) choice.addEventListener("click", () => { mode = choice.dataset.mode; step = 0; update(); });
+    back.addEventListener("click", () => { step -= 1; update(); });
+    next.addEventListener("click", () => { step += 1; update(); });
+    update();
+  })();
+</script>

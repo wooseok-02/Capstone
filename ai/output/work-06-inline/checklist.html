@@ -1,0 +1,44 @@
+<div id="kp06-check" class="card">
+  <style>
+    #kp06-check { display:grid; gap:8px; }
+    #kp06-check .progress-bar { background:var(--green); }
+    #kp06-check label:has(input:checked) span { text-decoration:line-through; }
+  </style>
+  <div id="kp06-count" class="tabular-nums" aria-live="polite"></div>
+  <div class="progress" role="progressbar" aria-label="작업 06 개인 점검률" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width:0%"></div></div>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">실제 백엔드 /upload 요청으로 청크 저장·검색 실행 확인</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">동일 사용자 필터 및 현재 문서 제외 확인</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">관련 청크별 최고 점수와 전체 Top-3 검증</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">개발자 API에서 양쪽 청크·출처·점수·시간 확인</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">빈 결과와 검색 실패 구분 및 계약 검증</span></label>
+  <label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">동일 버전 재전송의 중복 저장 방지 확인</span></label>
+  <div class="viz-row"><button id="kp06-done" type="button" class="btn btn-primary" disabled>완료 확인</button><button id="kp06-clear" type="button" class="btn">초기화</button></div>
+  <div id="kp06-note" class="text-small" aria-live="polite"></div>
+  <script>
+    (() => {
+      const root = document.getElementById('kp06-check');
+      const items = [...root.querySelectorAll('input')];
+      const confirm = root.querySelector('#kp06-done');
+      const track = root.querySelector('[role=progressbar]');
+      const note = root.querySelector('#kp06-note');
+      function render() {
+        const checked = items.filter(item => item.checked).length;
+        const pct = Math.round(checked/items.length*100);
+        root.querySelector('#kp06-count').textContent = pct + '% · ' + checked + ' / ' + items.length + '개 점검';
+        track.setAttribute('aria-valuenow',String(pct));
+        track.querySelector('.progress-bar').style.width = pct + '%';
+        confirm.disabled = checked !== items.length;
+        note.textContent = '개인 점검 · 프로젝트 완료는 사용자 확인 후 반영';
+      }
+      items.forEach(item => { item.onchange = render; });
+      root.querySelector('#kp06-clear').onclick = () => {
+        items.forEach(item => { item.checked = false; });
+        render();
+      };
+      confirm.onclick = () => {
+        if (!confirm.disabled) note.textContent = '개인 점검 완료 · 채팅에서 작업 06 완료를 알려 주세요.';
+      };
+      render();
+    })();
+  </script>
+</div>

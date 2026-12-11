@@ -1,0 +1,76 @@
+<div id="kp06-sim" class="card">
+  <style>
+    #kp06-sim { display:grid; gap:10px; }
+    #kp06-sim td { overflow-wrap:anywhere; }
+  </style>
+  <div class="viz-controls">
+    <label class="form-label">비교 데이터
+      <select class="form-select" id="kp06-case">
+        <option value="full">비교할 청크 4개</option>
+        <option value="short">비교할 청크 2개</option>
+        <option value="empty">현재 문서와 타 사용자 문서만 있음</option>
+      </select>
+    </label>
+    <button class="btn btn-primary" type="button" id="kp06-next">다음 단계</button>
+    <button class="btn" type="button" id="kp06-reset">초기화</button>
+  </div>
+  <div id="kp06-step" aria-live="polite"></div>
+  <div class="table-responsive">
+    <table class="table table-sm"><thead><tr><th scope="col">현재 청크</th><th scope="col">관련 청크 · 출처</th><th scope="col">유사도</th></tr></thead><tbody id="kp06-pairs"></tbody></table>
+  </div>
+  <div class="text-small">2차원 예시 벡터 · 실제 DB 검색과 처리 시간 측정은 별도</div>
+  <script>
+    (() => {
+      const root = document.getElementById('kp06-sim');
+      const select = root.querySelector('#kp06-case');
+      const next = root.querySelector('#kp06-next');
+      const status = root.querySelector('#kp06-step');
+      const body = root.querySelector('#kp06-pairs');
+      const sources = [
+        {name:'현재.md · #0', v:[1,0]},
+        {name:'현재.md · #1', v:[0,1]}
+      ];
+      const records = [
+        {name:'현재.md · 이전 버전', user:1, current:true, v:[1,0]},
+        {name:'타 사용자.md · #0', user:2, v:[1,0]},
+        {name:'검색.md · #0', user:1, v:[4,3]},
+        {name:'일정.md · #0', user:1, v:[1,3]},
+        {name:'회의.md · #2', user:1, v:[1,1]},
+        {name:'잡기록.md · #0', user:1, v:[-1,0]}
+      ];
+      const stages = ['대기 · 업로드가 청크를 DB에 저장한 상태','① 동일 사용자 필터 · 현재 문서의 모든 버전 제외','② 관련 청크마다 현재 청크 중 최고 점수 계산','③ 전체 Top-3 반환'];
+      let step = 0;
+      function cosine(a,b) {
+        return (a[0]*b[0]+a[1]*b[1])/(Math.hypot(...a)*Math.hypot(...b));
+      }
+      function render() {
+        const size = {full:6, short:4, empty:2}[select.value];
+        const available = records.slice(0,size);
+        const eligible = available.filter(row => row.user === 1 && !row.current);
+        let rows = step === 0 ? available : eligible;
+        if (step >= 2) {
+          rows = eligible.map(row => sources.map(source => ({
+            ...row, source:source.name, score:cosine(source.v,row.v)
+          })).sort((a,b) => b.score-a.score)[0]).sort((a,b) => b.score-a.score);
+        }
+        if (step === 3) rows = rows.slice(0,3);
+        status.textContent = stages[step] + ' · ' + rows.length + '개';
+        next.disabled = step === 3;
+        body.replaceChildren(...rows.map(row => {
+          const tr = document.createElement('tr');
+          for (const value of [row.source ?? '—',row.name,row.score?.toFixed(3) ?? '—']) {
+            const td = document.createElement('td');
+            td.textContent = value;
+            tr.append(td);
+          }
+          return tr;
+        }));
+      }
+      function reset() { step = 0; render(); }
+      next.onclick = () => { step = Math.min(3,step+1); render(); };
+      select.onchange = reset;
+      root.querySelector('#kp06-reset').onclick = reset;
+      render();
+    })();
+  </script>
+</div>
