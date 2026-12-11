@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from ..models.notification import RelationshipType
+
 
 class NotificationReadResponse(BaseModel):
     notification_id: UUID = Field(description="알림 ID입니다.")
@@ -33,6 +35,7 @@ class NotificationDocument(BaseModel):
 
 
 class NotificationRelatedDocument(NotificationDocument):
+    relationship_type: RelationshipType | None = Field(description="관계 유형입니다. 기존 기록에 값이 없으면 null입니다.")
     connection_reason: str = Field(description="기준 문서와 연결된 이유입니다.")
     source_excerpt: str | None = Field(description="기준 문서의 근거 구절입니다. 없으면 null입니다.")
     related_excerpt: str | None = Field(description="관련 문서의 근거 구절입니다. 없으면 null입니다.")
