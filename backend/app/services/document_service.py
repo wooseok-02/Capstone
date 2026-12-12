@@ -1,6 +1,7 @@
 import logging
 import mimetypes
 import re
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -15,6 +16,11 @@ from .folder_service import get_owned_folder, read_exclusions
 
 
 logger = logging.getLogger(__name__)
+
+# AI 서버(Modal 컨테이너 1개)는 문서를 한 번에 하나씩 처리한다. 업로드마다 동시에 보내면 뒤 요청이 AI 쪽에서
+# 기다리다 AI_TIMEOUT_SECONDS를 넘겨 실패하므로, 백엔드 대기열에 넣고 작업자 하나가 차례로 보낸다.
+# 요청 처리 스레드를 붙잡지 않도록 전용 스레드를 쓴다. uvicorn 워커가 하나일 때만 순서가 보장된다.
+_AI_QUEUE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ai-process")
 mimetypes.add_type("text/markdown", ".md")
 
 # R2에 원본이 있는 상태. 다운로드와 재처리가 가능하다.
@@ -200,23 +206,38 @@ def _mark_failed(settings: Settings, document_version_id: UUID, error_code: str)
 
 
 def process_version(settings: Settings, document_version_id: UUID) -> None:
-    """응답을 보낸 뒤 실행한다. AI 결과를 받아 청크를 전부 저장한 뒤에만 ready로 바꾼다.
+    """분석을 AI 대기열에 넣고 바로 돌아온다. 응답을 보낸 뒤 호출한다."""
+    _AI_QUEUE.submit(_run_queued, settings, document_version_id)
+
+
+def _run_queued(settings: Settings, document_version_id: UUID) -> None:
+    # 대기열 작업의 예외는 어디에도 전달되지 않으므로 여기서 남긴다.
+    try:
+        run_processing(settings, document_version_id)
+    except Exception:
+        logger.exception("document processing failed: version=%s", document_version_id)
+
+
+def run_processing(settings: Settings, document_version_id: UUID) -> None:
+    """AI가 청크를 DB에 직접 저장하고, 백엔드는 저장된 청크 수를 확인한 뒤 ready로 바꾼다.
+
+    다운로드 URL은 대기열에서 차례가 온 뒤에 만들어 기다리는 동안 만료되지 않게 한다.
 
     TODO: 작업 큐가 정해지면 옮긴다. 지금은 서버가 처리 중에 꺼지면 버전이 processing에 남는다.
     """
     with connect(settings) as db:
         version = db.execute("""
-            SELECT v.object_key, v.mime_type, v.status, d.file_name
-            FROM document_versions v JOIN documents d USING (document_id)
+            SELECT v.object_key, v.status, v.document_id, v.version_no, f.user_id
+            FROM document_versions v
+            JOIN documents d USING (document_id)
+            JOIN folders f ON f.folder_id = d.folder_id
             WHERE v.document_version_id = %s
             """, (document_version_id,)).fetchone()
     if version is None or version["status"] != "processing":
         return
     try:
-        download_url = storage.presign_get(settings, version["object_key"], settings.ai_download_url_expires)
-        result = ai_client.process_document(
-            settings, str(document_version_id), version["file_name"], version["mime_type"], download_url,
-        )
+        file_url = storage.presign_get(settings, version["object_key"], settings.ai_download_url_expires)
+        result = ai_client.process_document(settings, version["user_id"], str(document_version_id), file_url)
     except ai_client.AIError as error:
         logger.warning("document processing failed: version=%s code=%s", document_version_id, error.code)
         _mark_failed(settings, document_version_id, error.code)
@@ -226,35 +247,63 @@ def process_version(settings: Settings, document_version_id: UUID) -> None:
         _mark_failed(settings, document_version_id, "PROCESSING_ERROR")
         return
 
+    error_code = None
     try:
         with connect(settings) as db:
-            # chunks.user_id는 폴더 소유자다. 사용자별 유사 문서 비교에서 조인 없이 거르려고 함께 저장한다.
             current = db.execute("""
-                SELECT v.status, f.user_id
-                FROM document_versions v
-                JOIN documents d USING (document_id)
-                JOIN folders f ON f.folder_id = d.folder_id
-                WHERE v.document_version_id = %s
-                FOR UPDATE OF v
+                SELECT status FROM document_versions WHERE document_version_id = %s FOR UPDATE
                 """, (document_version_id,)).fetchone()
             if current is None or current["status"] != "processing":
                 return
-            # 재처리라면 이전 청크를 지우고 새로 넣는다. 한 트랜잭션이라 일부만 저장되는 일은 없다.
-            db.execute("DELETE FROM chunks WHERE document_version_id = %s", (document_version_id,))
-            with db.cursor() as cursor:
-                cursor.executemany("""
-                    INSERT INTO chunks (document_version_id, user_id, chunk_index, chunk_text, embedding)
-                    VALUES (%s, %s, %s, %s, %s::vector)
-                    """, [(document_version_id, current["user_id"], index, text, vector)
-                          for index, text, vector in result.chunks])
-            db.execute("""
-                UPDATE document_versions SET status = 'ready', error_code = NULL,
-                    embedding_model = %s, embedding_dim = %s, processed_at = clock_timestamp()
-                WHERE document_version_id = %s
-                """, (result.embedding_model, result.embedding_dim, document_version_id))
+            saved = db.execute("""
+                SELECT count(*) AS count FROM chunks WHERE document_version_id = %s
+                """, (document_version_id,)).fetchone()["count"]
+            # AI가 알려 준 수만큼 실제로 저장됐을 때만 검색 대상(ready)으로 바꾼다.
+            if saved != result.chunk_count:
+                error_code = "CHUNK_COUNT_MISMATCH"
+                logger.warning("chunk count mismatch: version=%s saved=%s reported=%s",
+                               document_version_id, saved, result.chunk_count)
+            else:
+                db.execute("""
+                    UPDATE document_versions SET status = 'ready', error_code = NULL, processed_at = clock_timestamp()
+                    WHERE document_version_id = %s
+                    """, (document_version_id,))
     except Exception:
-        logger.exception("chunk store failed: version=%s", document_version_id)
-        _mark_failed(settings, document_version_id, "STORE_FAILED")
+        logger.exception("chunk check failed: version=%s", document_version_id)
+        error_code = "STORE_CHECK_FAILED"
+    if error_code is not None:
+        _mark_failed(settings, document_version_id, error_code)
+        return
+
+    if result.notification is not None:
+        _store_notification(settings, version, document_version_id, result.notification)
+
+
+def _store_notification(settings: Settings, version: dict, document_version_id: UUID, notification: dict) -> None:
+    """AI가 만든 알림을 저장한다. 실패해도 문서는 이미 ready라 로그만 남긴다."""
+    # notification_service가 이 모듈을 가져오므로 순환 참조를 피하려고 여기서 가져온다.
+    from ..models.notification import NotificationCreate
+    from .notification_service import create_notification
+
+    try:
+        with connect(settings) as db:
+            # 이 버전을 등록한 기기다. 기기가 삭제됐으면 null로 저장한다.
+            device = db.execute("""
+                SELECT l.device_id FROM document_locations l
+                WHERE l.document_id = %s AND l.version_no = %s
+                ORDER BY l.last_verified_at DESC LIMIT 1
+                """, (version["document_id"], version["version_no"])).fetchone()
+            body = NotificationCreate(
+                source_document_version_id=document_version_id,
+                source_device_id=device["device_id"] if device else None,
+                title=notification.get("title"),
+                bubble_message=notification.get("bubble_message"),
+                related_documents=notification.get("related_documents") or (),
+            )
+            create_notification(db, version["user_id"], body)
+    except Exception as error:
+        # 알림 본문에 문서 내용이 섞일 수 있어 오류 종류만 남긴다.
+        logger.warning("notification store failed: version=%s error=%s", document_version_id, type(error).__name__)
 
 
 LATEST_VERSION = """
@@ -318,13 +367,9 @@ def retry_failed_documents(db, settings: Settings, user_id: int, folder_id: UUID
 
 
 def process_versions(settings: Settings, document_version_ids: list[UUID]) -> None:
-    """전체 재시도한 버전을 하나씩 분석한다. 한꺼번에 호출하면 AI 서버 대기로 시간 초과가 날 수 있다."""
+    """전체 재시도한 버전을 AI 대기열에 차례로 넣는다."""
     for document_version_id in document_version_ids:
-        try:
-            process_version(settings, document_version_id)
-        except Exception:
-            # 한 버전에서 DB 연결 등이 실패해도 나머지는 계속 처리한다.
-            logger.exception("document retry failed: version=%s", document_version_id)
+        process_version(settings, document_version_id)
 
 
 def get_document_detail(db, user_id: int, document_id: UUID) -> dict:
@@ -399,12 +444,13 @@ def search(settings: Settings, user_id: int, query: str, top_k: int) -> list[dic
     if not ai_client.embedding_configured(settings):
         raise HTTPException(503, "검색 서버가 설정되지 않았습니다.")
     try:
-        model, dim, vector = ai_client.embed_query(settings, query)
+        vector = ai_client.embed_query(settings, query)
     except ai_client.AIError as error:
         logger.warning("query embedding failed: code=%s", error.code)
         raise HTTPException(502, "검색어를 분석하지 못했습니다.") from None
     # TODO: 거리 함수는 미정이다. 현재 코사인 거리(<=>)를 쓰고 점수는 1 - 거리로 돌려준다.
     # 내 폴더(연결 해제 제외), ready 상태의 최신 버전, 제외 경로 밖의 문서만 검색한다.
+    # 임베딩 모델은 하나로 고정해 쓰고, 모델을 바꾸면 전체를 다시 임베딩한다. 차원이 다른 청크만 비교에서 뺀다.
     with connect(settings) as db:
         return db.execute("""
             SELECT d.document_id, d.folder_id, d.file_name, d.relative_path, v.version_no AS version,
@@ -415,7 +461,7 @@ def search(settings: Settings, user_id: int, query: str, top_k: int) -> list[dic
             JOIN documents d USING (document_id)
             JOIN folders f ON f.folder_id = d.folder_id
             WHERE f.user_id = %s AND f.status = 'registered'
-              AND v.status = 'ready' AND v.embedding_model = %s AND v.embedding_dim = %s
+              AND v.status = 'ready' AND vector_dims(c.embedding) = vector_dims(%s::vector)
               AND v.version_no = (
                   SELECT max(v2.version_no) FROM document_versions v2
                   WHERE v2.document_id = d.document_id AND v2.status = 'ready'
@@ -427,4 +473,4 @@ def search(settings: Settings, user_id: int, query: str, top_k: int) -> list[dic
               )
             ORDER BY c.embedding <=> %s::vector
             LIMIT %s
-            """, (SNIPPET_LENGTH, vector, user_id, model, dim, vector, top_k)).fetchall()
+            """, (SNIPPET_LENGTH, vector, user_id, vector, vector, top_k)).fetchall()

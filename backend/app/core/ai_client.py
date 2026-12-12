@@ -1,7 +1,7 @@
-"""AI 서버 호출. 내부 토큰으로 인증하고, 사용자 정보·로컬 경로는 보내지 않는다.
+"""AI 서버 호출. Modal 프록시 인증 토큰(Modal-Key, Modal-Secret)으로 인증하고, 로컬 경로 등 개인정보는 보내지 않는다.
 
-TODO: 동기/비동기 호출 방식과 AI 서버의 실제 엔드포인트 경로는 AI 담당과 확정 후 맞춘다.
-현재는 노션 '백엔드 → AI' 문서의 요청·응답 형식을 HTTP 요청 1회로 주고받는다고 가정한다.
+문서 처리는 AI 브랜치 `Upload_API.md` 형식이다. AI가 청크를 DB에 직접 저장하고, 저장한 청크 수와
+관련 문서 알림을 같은 응답으로 돌려준다. user_id는 AI가 청크 소유자를 검증·저장하는 데 쓴다.
 """
 import math
 from dataclasses import dataclass
@@ -23,40 +23,53 @@ class AIError(Exception):
 
 @dataclass(frozen=True)
 class ProcessResult:
-    embedding_model: str
-    embedding_dim: int
-    chunks: list[tuple[int, str, str]]  # (chunk_index, chunk_text, pgvector 문자열)
+    chunk_count: int
+    notification: dict | None  # 형식 검증은 알림 저장 단계에서 한다.
+
+
+def _auth_configured(settings: Settings) -> bool:
+    return bool(settings.ai_modal_key and settings.ai_modal_secret)
 
 
 def processing_configured(settings: Settings) -> bool:
-    return bool(settings.ai_process_url and settings.ai_internal_token)
+    return bool(settings.ai_process_url) and _auth_configured(settings)
 
 
 def embedding_configured(settings: Settings) -> bool:
-    return bool(settings.ai_embed_url and settings.ai_internal_token)
+    return bool(settings.ai_embed_url) and _auth_configured(settings)
+
+
+def _error_code(data: dict) -> str | None:
+    # AI가 보낸 오류 코드는 형식이 맞을 때만 그대로 저장한다. message는 본문이 섞일 수 있어 저장하지 않는다.
+    code = data.get("error_code")
+    if isinstance(code, str) and code.replace("_", "").isalnum() and len(code) <= 50:
+        return code.upper()
+    return None
 
 
 def _post(settings: Settings, url: str, body: dict) -> dict:
     try:
         response = httpx.post(
             url, json=body, timeout=settings.ai_timeout_seconds,
-            headers={"Authorization": f"Bearer {settings.ai_internal_token}"},
+            headers={"Modal-Key": settings.ai_modal_key, "Modal-Secret": settings.ai_modal_secret},
         )
     except httpx.HTTPError:
         raise AIError("AI_UNREACHABLE") from None
-    if response.status_code != 200:
-        raise AIError(f"AI_HTTP_{response.status_code}")
     try:
         data = response.json()
     except ValueError:
-        raise AIError("AI_INVALID_RESPONSE") from None
+        data = None
+    if response.status_code != 200:
+        # 처리 실패는 500과 함께 {"status": "failed", "error_code": ...}로 온다. Modal 인증 실패는 401이다.
+        code = _error_code(data) if isinstance(data, dict) else None
+        raise AIError(code or f"AI_HTTP_{response.status_code}")
     if not isinstance(data, dict):
         raise AIError("AI_INVALID_RESPONSE")
     return data
 
 
-def to_vector(values, dim: int) -> str:
-    if not isinstance(values, list) or len(values) != dim:
+def to_vector(values) -> str:
+    if not isinstance(values, list) or not 0 < len(values) <= MAX_EMBEDDING_DIM:
         raise AIError("AI_INVALID_EMBEDDING")
     numbers = []
     for value in values:
@@ -66,56 +79,24 @@ def to_vector(values, dim: int) -> str:
     return "[" + ",".join(numbers) + "]"
 
 
-def _model_and_dim(data: dict) -> tuple[str, int]:
-    model, dim = data.get("embedding_model"), data.get("embedding_dim")
-    if not isinstance(model, str) or not model.strip() or len(model) > 200:
-        raise AIError("AI_INVALID_RESPONSE")
-    if isinstance(dim, bool) or not isinstance(dim, int) or not 0 < dim <= MAX_EMBEDDING_DIM:
-        raise AIError("AI_INVALID_RESPONSE")
-    return model, dim
-
-
-def process_document(settings: Settings, document_version_id: str, file_name: str, mime_type: str,
-                     download_url: str) -> ProcessResult:
+def process_document(settings: Settings, user_id: int, document_version_id: str, file_url: str) -> ProcessResult:
     data = _post(settings, settings.ai_process_url, {
+        "user_id": user_id,
         "document_version_id": document_version_id,
-        "file_name": file_name,
-        "mime_type": mime_type,
-        "download_url": download_url,
-        "expires_in": settings.ai_download_url_expires,
+        "file_url": file_url,
     })
     if data.get("document_version_id") != document_version_id:
         raise AIError("AI_VERSION_MISMATCH")
     if data.get("status") != "success":
-        code = data.get("error_code")
-        # AI가 보낸 오류 코드는 형식이 맞을 때만 그대로 저장한다. error_message는 본문이 섞일 수 있어 저장하지 않는다.
-        if isinstance(code, str) and code.replace("_", "").isalnum() and len(code) <= 50:
-            raise AIError(code.upper())
-        raise AIError("AI_PROCESSING_FAILED")
-    model, dim = _model_and_dim(data)
-    raw_chunks = data.get("chunks")
-    if not isinstance(raw_chunks, list) or not 0 < len(raw_chunks) <= MAX_CHUNKS:
-        raise AIError("AI_INVALID_CHUNKS")
-    chunks, seen = [], set()
-    for chunk in raw_chunks:
-        if not isinstance(chunk, dict):
-            raise AIError("AI_INVALID_CHUNKS")
-        index, text = chunk.get("chunk_index"), chunk.get("chunk_text")
-        if isinstance(index, bool) or not isinstance(index, int) or index < 0 or index in seen:
-            raise AIError("AI_INVALID_CHUNKS")
-        if not isinstance(text, str):
-            raise AIError("AI_INVALID_CHUNKS")
-        # PDF 추출 결과에 섞이는 NUL 문자는 PostgreSQL TEXT에 저장할 수 없어 지운다. 벡터는 그대로 쓴다.
-        text = text.replace("\x00", "")
-        if not text.strip():
-            raise AIError("AI_INVALID_CHUNKS")
-        seen.add(index)
-        chunks.append((index, text, to_vector(chunk.get("embedding"), dim)))
-    return ProcessResult(model, dim, chunks)
+        raise AIError(_error_code(data) or "AI_PROCESSING_FAILED")
+    count = data.get("chunk_count")
+    if isinstance(count, bool) or not isinstance(count, int) or not 0 < count <= MAX_CHUNKS:
+        raise AIError("AI_INVALID_RESPONSE")
+    notification = data.get("notification")
+    return ProcessResult(count, notification if isinstance(notification, dict) else None)
 
 
-def embed_query(settings: Settings, text: str) -> tuple[str, int, str]:
-    # TODO: 검색어 임베딩 요청 형식은 미정이다. 현재 가정: {"text"} → {"embedding_model", "embedding_dim", "embedding"}
+def embed_query(settings: Settings, text: str) -> str:
+    # TODO: 검색어 임베딩 요청 형식은 미정이다. 현재 가정: {"text"} → {"embedding": [...]}
     data = _post(settings, settings.ai_embed_url, {"text": text})
-    model, dim = _model_and_dim(data)
-    return model, dim, to_vector(data.get("embedding"), dim)
+    return to_vector(data.get("embedding"))

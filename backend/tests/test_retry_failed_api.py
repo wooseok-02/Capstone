@@ -15,7 +15,7 @@ class RetryFailedApiTest(NotificationDatabaseFixture):
         super().setUp()
         self.settings = Settings(
             database_url="", jwt_secret="retry-test-secret-with-more-than-32-bytes",
-            ai_process_url="https://ai.example.com/upload", ai_internal_token="test-token",
+            ai_process_url="https://ai.example.com/upload", ai_modal_key="test-key", ai_modal_secret="test-secret",
         )
         self.enterContext(patch.dict(app.dependency_overrides, {get_settings: lambda: self.settings}))
         self.enterContext(patch("backend.app.core.auth.connect", self._connect))

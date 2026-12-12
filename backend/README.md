@@ -48,7 +48,8 @@ backend/
 │   ├── schemas/         # 요청·응답 모델
 │   └── services/        # 비즈니스 로직과 SQL
 ├── docs/
-│   └── API.md           # 기기·폴더·문서·검색 API 명세
+│   ├── API.md           # 기기·폴더·문서·검색 API 명세
+│   └── DB_SCHEMA.md     # 테이블별 컬럼·제약·관계 정리
 ├── sql/
 │   └── 001_initial.sql  # 초기 DB 스키마
 ├── .env.example         # 환경 변수 예시
@@ -106,7 +107,7 @@ Docker를 쓰면 PostgreSQL 설치와 스키마 실행이 자동으로 처리됩
 | 클라이언트 | Electron 데스크톱 앱 |
 | 로컬 Base URL | `http://localhost:8000` |
 | 구현된 기능 | 소셜 로그인(Google · Naver · Kakao), Electron 로그인 연동, 토큰 갱신·로그아웃, 기기 등록, 폴더 등록·조회·연결 해제, 제외 폴더 설정, 재탐색 요청, 문서 업로드(R2 Presigned URL), AI 분석 연동, 의미 기반 검색, 기기별 문서 경로, 다운로드 |
-| 연동 상태 | 원본 저장은 Cloudflare R2, 문서 분석은 Modal AI 서버(`/upload`)와 실제 연결 확인. 검색은 AI 서버에 검색어 임베딩 API가 추가되면 사용 가능 |
+| 연동 상태 | 원본 저장은 Cloudflare R2, 문서 분석은 Modal AI 서버(`/upload`). AI가 청크를 DB에 직접 저장하고 관련 문서 알림을 응답으로 주면 백엔드가 청크 수 확인 후 알림을 저장(새 형식은 AI 서버와 통합 테스트 전). 검색은 AI 서버에 검색어 임베딩 API가 추가되면 사용 가능 |
 
 ---
 
@@ -257,7 +258,9 @@ Copy-Item backend/.env.example backend/.env
 | `R2_BUCKET` | 버킷 이름. 버킷은 **비공개**로 둡니다. |
 | `AI_PROCESS_URL` | AI 서버 주소 뒤에 `/upload`를 붙인 문서 처리 주소 (예: `https://<AI 서버>.modal.run/upload`). 주소는 AI 담당에게 받습니다 |
 | `AI_EMBED_URL` | 검색어 임베딩 주소. AI 서버에 아직 없어 비워 두면 검색만 `503`입니다 |
-| `AI_INTERNAL_TOKEN` | 백엔드와 AI 서버가 함께 쓰는 내부 토큰 (`secrets.token_urlsafe(32)`로 생성). 비어 있으면 AI를 호출하지 않습니다. 현재 AI 서버는 토큰을 검사하지 않으므로 임의 값으로도 동작합니다 |
+| `AI_MODAL_KEY`, `AI_MODAL_SECRET` | AI 서버(Modal)의 프록시 인증 토큰 ID와 Secret. AI 담당이 Modal 대시보드에서 만든 Proxy Auth Token을 개인 메시지로 받습니다. 비어 있으면 AI를 호출하지 않고, 틀리면 문서가 `AI_HTTP_401`로 실패합니다 |
+
+AI 서버는 문서를 한 번에 하나씩 처리하므로, 백엔드도 분석 요청을 서버 안의 대기열에 넣고 하나씩 보냅니다. 파일을 많이 올리면 앞의 문서가 끝날 때까지 `processing`으로 기다립니다.
 
 업로드 후 `uploaded`에서 멈춘 문서는 AI 설정을 넣고 서버를 다시 켠 뒤 `upload-complete`를 다시 보내면 분석됩니다. Docker는 `.env`를 컨테이너를 만들 때 읽으므로 값을 바꾼 뒤 `docker compose up -d --force-recreate api`로 다시 만듭니다.
 
@@ -303,7 +306,10 @@ Docker로 실행한다면 이 과정은 자동으로 처리되므로 건너뜁�
 | `folder_exclusions` | 폴더 루트 기준 제외 경로 |
 | `documents`, `document_versions` | 문서와 버전별 R2 위치(`object_key`)·처리 상태 |
 | `document_locations` | 기기별 문서 경로 |
-| `chunks` | 청크 텍스트와 임베딩 벡터 (pgvector) |
+| `chunks` | 청크 텍스트와 임베딩 벡터 (pgvector). AI 서버가 직접 저장 |
+| `notifications`, `notification_items` | 관련 문서 알림과 알림별 관련 문서 |
+
+테이블별 컬럼, 제약 조건, 관계도는 [docs/DB_SCHEMA.md](docs/DB_SCHEMA.md)에 정리되어 있습니다.
 
 기존 DB에도 같은 파일을 다시 실행하면 없는 테이블만 추가됩니다. `chunks`는 pgvector 확장이 필요하므로, Docker를 쓰지 않는다면 PostgreSQL에 pgvector를 먼저 설치합니다.
 
@@ -363,6 +369,7 @@ psql -h 127.0.0.1 -U pet -d knowledge_pet -v ON_ERROR_STOP=1 -f backend/sql/001_
 | 문서 | 설명 |
 | --- | --- |
 | [docs/API.md](docs/API.md) | 기기·폴더·문서·검색 API 명세 (요청, 응답, 오류, 상태 흐름, AI 연동 형식) |
+| [docs/DB_SCHEMA.md](docs/DB_SCHEMA.md) | DB 스키마 설명 (테이블별 컬럼·제약·관계도·삭제 연쇄) |
 | [sql/001_initial.sql](sql/001_initial.sql) | 전체 DB 스키마 |
 | [.env.example](.env.example) | 필요한 환경 변수 목록 |
 | [docker-compose.yml](docker-compose.yml) | 로컬 Docker 구성 (API + PostgreSQL + Adminer) |
@@ -377,7 +384,7 @@ psql -h 127.0.0.1 -U pet -d knowledge_pet -v ON_ERROR_STOP=1 -f backend/sql/001_
 
 - **브랜치:** `main`은 최종 배포, `dev`는 개발자 공유 브랜치입니다. 각자 `feature/*` 브랜치를 만들어 작업합니다.
 - **커밋 메시지:** `타입: 설명` 형식으로 쓰며 괄호 범위는 붙이지 않습니다. 예: `feat: 폴더 등록 API 추가`, `fix: 토큰 갱신 오류 수정`, `docs: 실행 방법 정리`
-- **비밀값:** R2 키, DB 접속 정보, 내부 토큰은 `.env`에만 둡니다. 코드, 커밋, Electron 번들에 넣지 않습니다.
+- **비밀값:** R2 키, DB 접속 정보, AI 서버 인증 토큰은 `.env`에만 둡니다. 코드, 커밋, Electron 번들에 넣지 않습니다.
 - **보안:** `user_id`는 요청 본문이 아니라 Access Token에서 꺼내고, 모든 요청에서 기기·폴더·문서 소유권을 검사합니다.
 - **로그:** Presigned URL, 문서 본문, 전체 로컬 경로를 로그에 남기지 않습니다.
 - **문서화:** 실행 방법이나 설정이 바뀌면 이 README를, API가 바뀌면 [docs/API.md](docs/API.md)를 함께 갱신합니다.
