@@ -258,7 +258,9 @@ Copy-Item backend/.env.example backend/.env
 | `R2_BUCKET` | 버킷 이름. 버킷은 **비공개**로 둡니다. |
 | `AI_PROCESS_URL` | AI 서버 주소 뒤에 `/upload`를 붙인 문서 처리 주소 (예: `https://<AI 서버>.modal.run/upload`). 주소는 AI 담당에게 받습니다 |
 | `AI_EMBED_URL` | 검색어 임베딩 주소. AI 서버에 아직 없어 비워 두면 검색만 `503`입니다 |
-| `AI_INTERNAL_TOKEN` | 백엔드와 AI 서버가 함께 쓰는 내부 토큰 (`secrets.token_urlsafe(32)`로 생성). 비어 있으면 AI를 호출하지 않습니다. 현재 AI 서버는 토큰을 검사하지 않으므로 임의 값으로도 동작합니다 |
+| `AI_MODAL_KEY`, `AI_MODAL_SECRET` | AI 서버(Modal)의 프록시 인증 토큰 ID와 Secret. AI 담당이 Modal 대시보드에서 만든 Proxy Auth Token을 개인 메시지로 받습니다. 비어 있으면 AI를 호출하지 않고, 틀리면 문서가 `AI_HTTP_401`로 실패합니다 |
+
+AI 서버는 문서를 한 번에 하나씩 처리하므로, 백엔드도 분석 요청을 서버 안의 대기열에 넣고 하나씩 보냅니다. 파일을 많이 올리면 앞의 문서가 끝날 때까지 `processing`으로 기다립니다.
 
 업로드 후 `uploaded`에서 멈춘 문서는 AI 설정을 넣고 서버를 다시 켠 뒤 `upload-complete`를 다시 보내면 분석됩니다. Docker는 `.env`를 컨테이너를 만들 때 읽으므로 값을 바꾼 뒤 `docker compose up -d --force-recreate api`로 다시 만듭니다.
 
@@ -382,7 +384,7 @@ psql -h 127.0.0.1 -U pet -d knowledge_pet -v ON_ERROR_STOP=1 -f backend/sql/001_
 
 - **브랜치:** `main`은 최종 배포, `dev`는 개발자 공유 브랜치입니다. 각자 `feature/*` 브랜치를 만들어 작업합니다.
 - **커밋 메시지:** `타입: 설명` 형식으로 쓰며 괄호 범위는 붙이지 않습니다. 예: `feat: 폴더 등록 API 추가`, `fix: 토큰 갱신 오류 수정`, `docs: 실행 방법 정리`
-- **비밀값:** R2 키, DB 접속 정보, 내부 토큰은 `.env`에만 둡니다. 코드, 커밋, Electron 번들에 넣지 않습니다.
+- **비밀값:** R2 키, DB 접속 정보, AI 서버 인증 토큰은 `.env`에만 둡니다. 코드, 커밋, Electron 번들에 넣지 않습니다.
 - **보안:** `user_id`는 요청 본문이 아니라 Access Token에서 꺼내고, 모든 요청에서 기기·폴더·문서 소유권을 검사합니다.
 - **로그:** Presigned URL, 문서 본문, 전체 로컬 경로를 로그에 남기지 않습니다.
 - **문서화:** 실행 방법이나 설정이 바뀌면 이 README를, API가 바뀌면 [docs/API.md](docs/API.md)를 함께 갱신합니다.

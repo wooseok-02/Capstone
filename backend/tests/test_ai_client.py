@@ -22,14 +22,14 @@ class ProcessDocumentTest(unittest.TestCase):
         self.settings = Settings(
             database_url="", jwt_secret="ai-client-test-secret-with-more-than-32-bytes",
             ai_process_url="https://ai.example.com/upload", ai_embed_url="https://ai.example.com/embed",
-            ai_internal_token="test-token",
+            ai_modal_key="test-key", ai_modal_secret="test-secret",
         )
         self.post = self.enterContext(patch("backend.app.core.ai_client.httpx.post"))
 
     def process(self):
         return ai_client.process_document(self.settings, 12, VERSION_ID, "https://r2.example.com/file?sig=1")
 
-    def test_sends_upload_api_request_with_internal_token(self):
+    def test_sends_upload_api_request_with_modal_proxy_auth(self):
         self.post.return_value = response(200, {
             "status": "success", "document_version_id": VERSION_ID, "chunk_count": 3, "notification": None,
         })
@@ -42,7 +42,7 @@ class ProcessDocumentTest(unittest.TestCase):
         self.assertEqual(kwargs["json"], {
             "user_id": 12, "document_version_id": VERSION_ID, "file_url": "https://r2.example.com/file?sig=1",
         })
-        self.assertEqual(kwargs["headers"], {"Authorization": "Bearer test-token"})
+        self.assertEqual(kwargs["headers"], {"Modal-Key": "test-key", "Modal-Secret": "test-secret"})
 
     def test_returns_notification_as_is(self):
         notification = {"title": "제목", "bubble_message": "말풍선", "related_documents": []}
@@ -116,7 +116,7 @@ class EmbedQueryTest(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(
             database_url="", jwt_secret="ai-client-test-secret-with-more-than-32-bytes",
-            ai_embed_url="https://ai.example.com/embed", ai_internal_token="test-token",
+            ai_embed_url="https://ai.example.com/embed", ai_modal_key="test-key", ai_modal_secret="test-secret",
         )
         self.post = self.enterContext(patch("backend.app.core.ai_client.httpx.post"))
 

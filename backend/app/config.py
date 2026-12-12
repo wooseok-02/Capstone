@@ -33,7 +33,9 @@ class Settings:
     # AI 서버. 값이 비어 있으면 업로드는 `uploaded`에서 멈추고 검색은 503을 반환한다.
     ai_process_url: str = ""
     ai_embed_url: str = ""
-    ai_internal_token: str = ""
+    # AI 서버(Modal)의 프록시 인증 토큰. Modal 대시보드의 Proxy Auth Token ID·Secret이다.
+    ai_modal_key: str = ""
+    ai_modal_secret: str = ""
     ai_timeout_seconds: int = 300
 
 
@@ -56,7 +58,8 @@ TEXT_SETTINGS = (
     "R2_REGION",
     "AI_PROCESS_URL",
     "AI_EMBED_URL",
-    "AI_INTERNAL_TOKEN",
+    "AI_MODAL_KEY",
+    "AI_MODAL_SECRET",
 )
 INT_SETTINGS = (
     "UPLOAD_URL_EXPIRES",

@@ -1,6 +1,7 @@
 import logging
 import mimetypes
 import re
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -15,6 +16,11 @@ from .folder_service import get_owned_folder, read_exclusions
 
 
 logger = logging.getLogger(__name__)
+
+# AI 서버(Modal 컨테이너 1개)는 문서를 한 번에 하나씩 처리한다. 업로드마다 동시에 보내면 뒤 요청이 AI 쪽에서
+# 기다리다 AI_TIMEOUT_SECONDS를 넘겨 실패하므로, 백엔드 대기열에 넣고 작업자 하나가 차례로 보낸다.
+# 요청 처리 스레드를 붙잡지 않도록 전용 스레드를 쓴다. uvicorn 워커가 하나일 때만 순서가 보장된다.
+_AI_QUEUE = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ai-process")
 mimetypes.add_type("text/markdown", ".md")
 
 # R2에 원본이 있는 상태. 다운로드와 재처리가 가능하다.
@@ -200,7 +206,22 @@ def _mark_failed(settings: Settings, document_version_id: UUID, error_code: str)
 
 
 def process_version(settings: Settings, document_version_id: UUID) -> None:
-    """응답을 보낸 뒤 실행한다. AI가 청크를 DB에 직접 저장하고, 백엔드는 저장된 청크 수를 확인한 뒤 ready로 바꾼다.
+    """분석을 AI 대기열에 넣고 바로 돌아온다. 응답을 보낸 뒤 호출한다."""
+    _AI_QUEUE.submit(_run_queued, settings, document_version_id)
+
+
+def _run_queued(settings: Settings, document_version_id: UUID) -> None:
+    # 대기열 작업의 예외는 어디에도 전달되지 않으므로 여기서 남긴다.
+    try:
+        run_processing(settings, document_version_id)
+    except Exception:
+        logger.exception("document processing failed: version=%s", document_version_id)
+
+
+def run_processing(settings: Settings, document_version_id: UUID) -> None:
+    """AI가 청크를 DB에 직접 저장하고, 백엔드는 저장된 청크 수를 확인한 뒤 ready로 바꾼다.
+
+    다운로드 URL은 대기열에서 차례가 온 뒤에 만들어 기다리는 동안 만료되지 않게 한다.
 
     TODO: 작업 큐가 정해지면 옮긴다. 지금은 서버가 처리 중에 꺼지면 버전이 processing에 남는다.
     """
@@ -346,13 +367,9 @@ def retry_failed_documents(db, settings: Settings, user_id: int, folder_id: UUID
 
 
 def process_versions(settings: Settings, document_version_ids: list[UUID]) -> None:
-    """전체 재시도한 버전을 하나씩 분석한다. 한꺼번에 호출하면 AI 서버 대기로 시간 초과가 날 수 있다."""
+    """전체 재시도한 버전을 AI 대기열에 차례로 넣는다."""
     for document_version_id in document_version_ids:
-        try:
-            process_version(settings, document_version_id)
-        except Exception:
-            # 한 버전에서 DB 연결 등이 실패해도 나머지는 계속 처리한다.
-            logger.exception("document retry failed: version=%s", document_version_id)
+        process_version(settings, document_version_id)
 
 
 def get_document_detail(db, user_id: int, document_id: UUID) -> dict:

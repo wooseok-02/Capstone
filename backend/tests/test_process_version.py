@@ -14,7 +14,7 @@ class ProcessVersionTest(NotificationDatabaseFixture):
         super().setUp()
         self.settings = Settings(
             database_url="", jwt_secret="process-test-secret-with-more-than-32-bytes",
-            ai_process_url="https://ai.example.com/upload", ai_internal_token="test-token",
+            ai_process_url="https://ai.example.com/upload", ai_modal_key="test-key", ai_modal_secret="test-secret",
         )
         self.device_id = self._create_device(self.user_id)
         self.db.execute("""
@@ -56,7 +56,7 @@ class ProcessVersionTest(NotificationDatabaseFixture):
         notification["related_documents"][0]["relationship_type"] = "similar"
         self.process.return_value = ai_client.ProcessResult(2, notification)
 
-        document_service.process_version(self.settings, self.source_version)
+        document_service.run_processing(self.settings, self.source_version)
 
         args = self.process.call_args.args
         self.assertEqual(args[1:], (self.user_id, str(self.source_version), "https://r2.example.com/file?sig=1"))
@@ -75,7 +75,7 @@ class ProcessVersionTest(NotificationDatabaseFixture):
         self._save_chunks(1)
         self.process.return_value = ai_client.ProcessResult(1, None)
 
-        document_service.process_version(self.settings, self.source_version)
+        document_service.run_processing(self.settings, self.source_version)
 
         self.assertEqual(self._version()["status"], "ready")
         self.assertEqual(self._notifications(), [])
@@ -84,7 +84,7 @@ class ProcessVersionTest(NotificationDatabaseFixture):
         self._save_chunks(1)
         self.process.return_value = ai_client.ProcessResult(3, mock_ai_result(self.related_version))
 
-        document_service.process_version(self.settings, self.source_version)
+        document_service.run_processing(self.settings, self.source_version)
 
         version = self._version()
         self.assertEqual(version["status"], "processing_failed")
@@ -94,7 +94,7 @@ class ProcessVersionTest(NotificationDatabaseFixture):
     def test_records_ai_error_code(self):
         self.process.side_effect = ai_client.AIError("DB_SAVE_FAILED")
 
-        document_service.process_version(self.settings, self.source_version)
+        document_service.run_processing(self.settings, self.source_version)
 
         version = self._version()
         self.assertEqual(version["status"], "processing_failed")
@@ -105,7 +105,7 @@ class ProcessVersionTest(NotificationDatabaseFixture):
         self.process.return_value = ai_client.ProcessResult(1, {"title": "", "related_documents": []})
 
         with self.assertLogs("backend.app.services.document_service", "WARNING"):
-            document_service.process_version(self.settings, self.source_version)
+            document_service.run_processing(self.settings, self.source_version)
 
         self.assertEqual(self._version()["status"], "ready")
         self.assertEqual(self._notifications(), [])
@@ -115,6 +115,6 @@ class ProcessVersionTest(NotificationDatabaseFixture):
             UPDATE document_versions SET status = 'ready' WHERE document_version_id = %s
             """, (self.source_version,))
 
-        document_service.process_version(self.settings, self.source_version)
+        document_service.run_processing(self.settings, self.source_version)
 
         self.process.assert_not_called()

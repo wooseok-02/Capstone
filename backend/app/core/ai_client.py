@@ -1,4 +1,4 @@
-"""AI 서버 호출. 내부 토큰으로 인증하고, 로컬 경로 등 개인정보는 보내지 않는다.
+"""AI 서버 호출. Modal 프록시 인증 토큰(Modal-Key, Modal-Secret)으로 인증하고, 로컬 경로 등 개인정보는 보내지 않는다.
 
 문서 처리는 AI 브랜치 `Upload_API.md` 형식이다. AI가 청크를 DB에 직접 저장하고, 저장한 청크 수와
 관련 문서 알림을 같은 응답으로 돌려준다. user_id는 AI가 청크 소유자를 검증·저장하는 데 쓴다.
@@ -27,12 +27,16 @@ class ProcessResult:
     notification: dict | None  # 형식 검증은 알림 저장 단계에서 한다.
 
 
+def _auth_configured(settings: Settings) -> bool:
+    return bool(settings.ai_modal_key and settings.ai_modal_secret)
+
+
 def processing_configured(settings: Settings) -> bool:
-    return bool(settings.ai_process_url and settings.ai_internal_token)
+    return bool(settings.ai_process_url) and _auth_configured(settings)
 
 
 def embedding_configured(settings: Settings) -> bool:
-    return bool(settings.ai_embed_url and settings.ai_internal_token)
+    return bool(settings.ai_embed_url) and _auth_configured(settings)
 
 
 def _error_code(data: dict) -> str | None:
@@ -47,7 +51,7 @@ def _post(settings: Settings, url: str, body: dict) -> dict:
     try:
         response = httpx.post(
             url, json=body, timeout=settings.ai_timeout_seconds,
-            headers={"Authorization": f"Bearer {settings.ai_internal_token}"},
+            headers={"Modal-Key": settings.ai_modal_key, "Modal-Secret": settings.ai_modal_secret},
         )
     except httpx.HTTPError:
         raise AIError("AI_UNREACHABLE") from None
@@ -56,7 +60,7 @@ def _post(settings: Settings, url: str, body: dict) -> dict:
     except ValueError:
         data = None
     if response.status_code != 200:
-        # 처리 실패는 500과 함께 {"status": "failed", "error_code": ...}로 온다.
+        # 처리 실패는 500과 함께 {"status": "failed", "error_code": ...}로 온다. Modal 인증 실패는 401이다.
         code = _error_code(data) if isinstance(data, dict) else None
         raise AIError(code or f"AI_HTTP_{response.status_code}")
     if not isinstance(data, dict):
