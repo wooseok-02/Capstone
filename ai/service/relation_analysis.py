@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from model.llm import get_relation_model
 from prompt.relation_prompt import RELATION_PROMPT
-from schema.relation import RelationAnalysisResult
+from schema.relation import RelationAnalysisResult,RelationshipType
 from schema.similarity import CandidatePair
 
 
@@ -63,6 +63,32 @@ def analyze_relation(
                 raise OutputParserException(
                     "Empty relation analysis reason."
                 )
+
+            content = result.notification_content
+
+            if result.relationship_type == RelationshipType.UNRELATED:
+                if content is not None:
+                    raise OutputParserException(
+                        "Unrelated records must not contain "
+                        "notification content."
+                    )
+
+            else:
+                if content is None:
+                    raise OutputParserException(
+                        "Related records must contain "
+                        "notification content."
+                    )
+
+                if not content.title.strip():
+                    raise OutputParserException(
+                        "Empty notification title."
+                    )
+
+                if not content.bubble_message.strip():
+                    raise OutputParserException(
+                        "Empty notification bubble message."
+                    )
 
             return result
 

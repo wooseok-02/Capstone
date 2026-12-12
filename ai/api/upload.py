@@ -19,7 +19,7 @@ from service.embedding.embedding import embed_documents
 from service.embedding.file_chunker import chunk_documents
 from service.embedding.file_loader import load_file
 from service.candidate_selection import select_candidate
-
+from service.notification import build_notification
 from service.relation_analysis import analyze_relation
 from schema.relation import RelationshipType
 
@@ -99,16 +99,21 @@ def receive_folder_file(
         )
         return JSONResponse(status_code=500, content=failed.model_dump(mode="json"))
 
+
+    # 기본 알림 상태 초기화
+    notification = None
+
     # save_chunks()가 정상 반환한 뒤 검색
     try:
         result = search_document_candidates(
             user_id=request.user_id,
             document_version_id=request.document_version_id,
         )
-        # 작업 07: 기존 후보 선별 코드
-        selected_candidate = select_candidate(search_result)
 
-        # 작업 08: 신규 추가
+        # 작업 07: 관련 기록 후보 선별
+        selected_candidate = select_candidate(result)
+
+        # 작업 08: 관계 분석 및 알림 콘텐츠 생성
         relation_result = None
 
         if selected_candidate is not None:
@@ -116,16 +121,11 @@ def receive_folder_file(
                 selected_candidate
             )
 
-            if relation_result is not None:
-                if (
-                        relation_result.relationship_type
-                        == RelationshipType.UNRELATED
-                ):
-                    # 무관한 기록: 알림 생성 대상에서 제외
-                    relation_result = None
-
-        # 작업 09에서 relation_result와
-        # selected_candidate를 이용하여 알림 생성 예정
+        # 작업 09: 알림 객체 조립
+        notification = build_notification(
+            candidate=selected_candidate,
+            analysis=relation_result,
+        )
 
         logger.info(
             "Similarity search version=%s candidates=%d total_ms=%.2f",
@@ -133,14 +133,17 @@ def receive_folder_file(
             len(result.candidates),
             result.total_ms,
         )
+
     except Exception:
+        notification = None
+
         logger.exception(
-            "Similarity search failed for document_version_id=%s",
+            "Similarity search or notification failed for document_version_id=%s",
             request.document_version_id,
         )
 
     return UploadSuccessResponse(
         document_version_id=request.document_version_id,
         chunk_count=saved.chunk_count,
-        notification=None,
+        notification=notification,
     )

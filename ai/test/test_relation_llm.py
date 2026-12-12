@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 from schema.relation import RelationshipType
 from service.relation_analysis import analyze_relation
-
+from service.notification import build_notification
 
 load_dotenv()
 
@@ -56,22 +56,97 @@ def test_real_llm_relation(
     source,
     related,
     expected,
+    monkeypatch,
 ):
+    import json
+
+    from unittest.mock import Mock
+    from uuid import UUID
+
+    import service.relation_analysis as relation_service
+
     candidate = SimpleNamespace(
-        source=SimpleNamespace(chunk_text=source),
-        related=SimpleNamespace(chunk_text=related),
+        source=SimpleNamespace(
+            chunk_text=source,
+        ),
+        related=SimpleNamespace(
+            chunk_text=related,
+            document_version_id=UUID(
+                "bb7686c6-0e00-4b32-b488-dabd4155ec09"
+            ),
+        ),
+    )
+
+    # 실제 모델을 호출하면서 호출 횟수만 기록
+    real_model = relation_service.get_relation_model()
+
+    tracked_model = Mock(wraps=real_model)
+
+    monkeypatch.setattr(
+        relation_service,
+        "get_relation_model",
+        lambda: tracked_model,
     )
 
     result = analyze_relation(candidate)
 
+    assert result is not None
+
     print(f"\nCase: {name}")
     print(f"Expected: {expected.value}")
-    print(f"Source: {source}")
-    print(f"Related: {related}")
-
-    assert result is not None, "LLM analysis failed"
-
     print(f"Actual: {result.relationship_type.value}")
     print(f"Reason: {result.reason}")
+    print(f"LLM invoke count: {tracked_model.invoke.call_count}")
+
+    print("\n[LLM Structured Output]")
+    print(result.model_dump_json(indent=2))
 
     assert result.relationship_type == expected
+
+    notification = build_notification(
+        candidate,
+        result,
+    )
+
+    print("\n[Final Notification]")
+    print(
+        json.dumps(
+            {"notification": notification},
+            ensure_ascii=False,
+            indent=2,
+            default=str,
+        )
+    )
+
+    if expected == RelationshipType.UNRELATED:
+        assert result.notification_content is None
+        assert notification is None
+
+        return
+
+    assert result.notification_content is not None
+    assert notification is not None
+    assert notification["title"].strip()
+    assert notification["bubble_message"].strip()
+
+    related_document = notification["related_documents"][0]
+
+    assert related_document["relationship_type"] == expected.value
+
+    assert related_document["source_excerpt"].strip()
+    assert related_document["related_excerpt"].strip()
+
+    assert related_document["source_excerpt"] in source
+    assert related_document["related_excerpt"] in related
+
+    print("\n[Evidence Extraction]")
+    print(
+        "Source excerpt valid:",
+        bool(result.notification_content.source_excerpt.strip())
+        and result.notification_content.source_excerpt in source,
+    )
+    print(
+        "Related excerpt valid:",
+        bool(result.notification_content.related_excerpt.strip())
+        and result.notification_content.related_excerpt in related,
+    )
