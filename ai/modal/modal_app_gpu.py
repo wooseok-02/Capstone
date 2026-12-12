@@ -48,7 +48,8 @@ app = modal.App("capstone-ai-gpu")
     max_containers=1,
     scaledown_window=60,
 )
-@modal.asgi_app()
+
+@modal.asgi_app(requires_proxy_auth=True)
 def fastapi_app():
     import torch
 

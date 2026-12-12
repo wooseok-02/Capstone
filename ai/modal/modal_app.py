@@ -1,6 +1,10 @@
+import os
+import subprocess
+from pathlib import Path
+
 import modal
 
-# Modal 서버에서 사용할 Python 및 문서 처리 환경
+
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install(
@@ -12,9 +16,13 @@ image = (
         "pandoc",
         "libgl1",
         "libglib2.0-0",
+        "openssh-client",
     )
-    # torch와 torchvision을 같은 CPU 휠 저장소에서 함께 설치한다.
-    .pip_install("torch", "torchvision", index_url="https://download.pytorch.org/whl/cpu")
+    .pip_install(
+        "torch",
+        "torchvision",
+        index_url="https://download.pytorch.org/whl/cpu",
+    )
     .pip_install(
         "fastapi==0.165.0",
         "python-multipart==0.0.34",
@@ -23,8 +31,15 @@ image = (
         "langchain-text-splitters==1.1.3",
         "langchain-huggingface==1.2.3",
         "sentence-transformers==6.3.0",
+
+        # 신규 DB 및 LLM 라이브러리
+        "psycopg[binary]==3.3.9",
+        "pgvector==0.5.1",
+        "python-dotenv==1.2.4",
+        "langchain-openai==1.8.8",
+        "openai==3.66.0",
+        "pydantic==2.14.3",
     )
-    # 라이브러리 조합에 문제가 있으면 API 요청 전에 이미지 빌드에서 확인한다.
     .run_commands(
         "python -c 'import torch; import torchvision; "
         "from sentence_transformers import SentenceTransformer'"
@@ -34,17 +49,70 @@ image = (
         "python -m nltk.downloader -d /opt/nltk_data "
         "punkt_tab averaged_perceptron_tagger_eng"
     )
-    # ai 디렉터리에서 배포할 때 기존 두 패키지를 함께 포함한다.
-    # 여기에서 로컬의 파일을 읽는다.
-    .add_local_python_source("api", "service", "schema")
+    .add_local_python_source(
+        "api",
+        "service",
+        "schema",
+        "database",
+        "repository",
+        "model",
+        "prompt",
+    )
 )
 
 app = modal.App("capstone-ai")
 
 
-# GPU는 사용하지 않는다. 유휴 시 컨테이너를 0개까지 줄인다.
+def start_ssh_tunnel():
+    ssh_dir = Path.home() / ".ssh"
+    ssh_dir.mkdir(mode=0o700, exist_ok=True)
+
+    key_path = ssh_dir / "capstone_modal"
+    key_path.write_text(os.environ["SSH_PRIVATE_KEY"])
+    key_path.chmod(0o600)
+
+    known_hosts = ssh_dir / "known_hosts"
+    known_hosts.write_text(os.environ["SSH_KNOWN_HOSTS"])
+    known_hosts.chmod(0o600)
+
+    local_port = os.environ["DB_PORT"]
+    remote_host = os.environ["REMOTE_DB_HOST"]
+    remote_port = os.environ["REMOTE_DB_PORT"]
+
+    subprocess.run(
+        [
+            "ssh",
+            "-f",
+            "-N",
+            "-i", str(key_path),
+            "-p", os.environ["SSH_PORT"],
+            "-o", "IdentitiesOnly=yes",
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=yes",
+            "-o", f"UserKnownHostsFile={known_hosts}",
+            "-o", "ExitOnForwardFailure=yes",
+            "-o", "ConnectTimeout=15",
+            "-o", "ServerAliveInterval=30",
+            "-o", "ServerAliveCountMax=3",
+            "-L",
+            f"127.0.0.1:{local_port}:{remote_host}:{remote_port}",
+            f'{os.environ["SSH_USER"]}@{os.environ["SSH_HOST"]}',
+        ],
+        check=True,
+        timeout=30,
+    )
+
+    os.environ["DB_HOST"] = "127.0.0.1"
+
+    print("[SSH] Tunnel connected")
+
+
 @app.function(
     image=image,
+    secrets=[
+        modal.Secret.from_name("capstone-ai-env"),
+        modal.Secret.from_name("capstone-ai-ssh"),
+    ],
     cpu=2.0,
     memory=4096,
     timeout=1200,
@@ -52,8 +120,18 @@ app = modal.App("capstone-ai")
     max_containers=1,
     scaledown_window=60,
 )
-@modal.asgi_app()
+@modal.asgi_app(requires_proxy_auth=True)
 def fastapi_app():
+    start_ssh_tunnel()
+
+    from database.connection import get_connection
+
+    with get_connection() as conn:
+        result = conn.execute("SELECT 1").fetchone()
+        assert result == (1,)
+
+    print("[DB] PostgreSQL connected")
+
     from api.upload import app as web_app
 
     return web_app
