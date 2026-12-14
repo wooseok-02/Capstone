@@ -1,0 +1,37 @@
+<div id="cli06-sim" class="card">
+ <style>#cli06-sim{display:grid;gap:8px}#cli06-sim pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}</style>
+ <div class="viz-controls"><label class="form-label">예시 상황
+ <select class="form-select" data-case><option value="many">같은 사용자 후보 4개</option><option value="few">같은 사용자 후보 1개</option><option value="none">같은 사용자 후보 없음</option><option value="wrong">기준 문서 소유자 불일치</option></select></label></div>
+ <div class="viz-row"><button type="button" class="btn btn-primary" data-next>다음 단계</button><button type="button" class="btn" data-reset>초기화</button><span data-state aria-live="polite"></span></div>
+ <pre data-data aria-live="polite"></pre>
+ <script>
+ (() => {
+   const root = document.getElementById('cli06-sim');
+   const scenario = root.querySelector('[data-case]');
+   const next = root.querySelector('[data-next]');
+   const state = root.querySelector('[data-state]');
+   const data = root.querySelector('[data-data]');
+   const versions = ['00000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000004'];
+   const texts = ['코사인 거리를 계산한다','벡터를 정규화한다','청크를 임베딩한다','문서를 DB에 저장한다'];
+   const scores = [.53,.87,.74,.43];
+   const rows = versions.map((version, i) => ({version, text:texts[i], score:scores[i]}));
+   const sourceVersion = '00000000-0000-4000-8000-000000000099';
+   let step = 0;
+   function render() {
+     const wrong = scenario.value === 'wrong';
+     const available = rows.slice(0, scenario.value === 'many' ? 4 : scenario.value === 'few' ? 1 : 0);
+     const sorted = available.sort((a,b) => b.score-a.score).slice(0,3);
+     next.disabled = step === 2 || (wrong && step === 1);
+     state.textContent = ['1/3 · 입력', wrong ? '2/3 · 소유자 검증 실패' : '2/3 · 소유자 확인 및 Top-3 조회', '3/3 · CLI 출력 예시'][step];
+     if (step === 0) data.textContent = 'user_id = ' + (wrong ? '102' : '101') + '\ndocument_version_id = ' + sourceVersion;
+     else if (step === 1) data.textContent = wrong ? 'stderr: Search source is unavailable\n종료 코드: 1' : '동일 사용자 비교 청크 ' + available.length + '개 → 정렬 후 최대 3개';
+     else data.textContent = JSON.stringify({document_version_id:sourceVersion, candidates:sorted.map((row,i) => ({rank:i+1, similarity_score:row.score, source:{chunk_text:'벡터 검색과 코사인 유사도'}, related:{document_version_id:row.version, chunk_text:row.text}}))}, null, 2);
+   }
+   function reset(){step=0;render();}
+   next.addEventListener('click',() => {if (!next.disabled){step+=1;render();}});
+   scenario.addEventListener('change',reset);
+   root.querySelector('[data-reset]').addEventListener('click',reset);
+   render();
+ })();
+ </script>
+</div>

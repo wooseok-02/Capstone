@@ -1,0 +1,16 @@
+<section id="caption-task-tree" aria-labelledby="caption-task-tree-title">
+  <h3 id="caption-task-tree-title">신규 프로젝트 · <code>caption_service/</code></h3>
+  <ul>
+    <li><strong><code>app.py</code></strong><span>FastAPI 라우터와 PostgreSQL 접근</span></li>
+    <li><strong><code>schema.sql</code></strong><span>작업 테이블과 대기열 인덱스</span></li>
+    <li><strong><code>tests/</code></strong>
+      <ul><li><strong><code>test_caption_jobs.py</code></strong><span>HTTP 응답과 저장 결과 통합 테스트</span></li></ul>
+    </li>
+  </ul>
+</section>
+<style>
+  #caption-task-tree h3 { margin:0 0 .45em; }
+  #caption-task-tree ul { display:grid; gap:.4em; list-style:none; padding-inline-start:.85em; margin:.3em 0 0; border-inline-start:1px solid var(--border); }
+  #caption-task-tree li > span { display:inline-block; color:var(--muted-foreground); margin-inline-start:.65em; }
+  #caption-task-tree strong { font-weight:500; }
+</style>

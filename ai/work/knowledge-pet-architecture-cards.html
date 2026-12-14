@@ -1,0 +1,150 @@
+<section id="kp-architecture-cards" aria-labelledby="kp-cards-title">
+  <header class="kp-header">
+    <h2 id="kp-cards-title"><i data-lucide="workflow" aria-hidden="true"></i>FastAPI + Python</h2>
+    <span class="kp-muted">실행 제어</span>
+  </header>
+
+  <section class="kp-panel" aria-labelledby="kp-cards-index">
+    <h3 id="kp-cards-index">Document Indexing</h3>
+    <p class="kp-muted">문서 인덱싱</p>
+
+    <div class="kp-pipeline" aria-label="파일 로드 후 청킹, 청킹 후 임베딩">
+      <div class="kp-tile"><strong>Loader</strong><span>Unstructured</span></div>
+      <span class="kp-step-arrow" aria-hidden="true"></span>
+      <div class="kp-tile"><strong>Chunking</strong><span>LangChain</span></div>
+      <span class="kp-step-arrow" aria-hidden="true"></span>
+      <div class="kp-tile"><strong>Embedding</strong><span>MiniLM</span></div>
+    </div>
+
+    <div class="kp-connector" aria-hidden="true">↓</div>
+    <div class="kp-storage">
+      <i data-lucide="database" aria-hidden="true"></i>
+      <strong>PostgreSQL + pgvector</strong>
+      <span>Chunk 및 Embedding 저장</span>
+    </div>
+  </section>
+
+  <div class="kp-connector"><span aria-hidden="true">↓</span> 저장 성공 시</div>
+
+  <section class="kp-panel" aria-labelledby="kp-cards-search">
+    <h3 id="kp-cards-search">Similarity Search</h3>
+    <p class="kp-muted">관련 기록 검색</p>
+
+    <div class="kp-pair">
+      <div class="kp-tile"><strong>pgvector</strong><span>코사인 유사도 검색</span></div>
+      <div class="kp-tile"><strong>User Filtering</strong><span>동일 사용자의 다른 문서 검색</span></div>
+    </div>
+    <p class="kp-caption">검색 후보 · 청크 쌍 최대 3개</p>
+  </section>
+
+  <div class="kp-connector"><span aria-hidden="true">↓</span> 후보가 존재하는 경우</div>
+
+  <section class="kp-panel" aria-labelledby="kp-cards-notification">
+    <div class="kp-panel-heading">
+      <h3 id="kp-cards-notification">Notification Generation</h3>
+      <span class="kp-muted">예시 설계</span>
+    </div>
+    <p class="kp-muted">근거 기반 알림 생성</p>
+
+    <div class="kp-pair">
+      <div class="kp-tile"><strong>LLM</strong><span>원문 인용 및 연결 이유 생성</span></div>
+      <div class="kp-tile"><strong>Notification Schema</strong><span>알림 응답 구조화</span></div>
+    </div>
+  </section>
+</section>
+<style>
+  #kp-architecture-cards {
+    --kp-unit: var(--font-size-base, 14px);
+    --kp-gap: calc(var(--kp-unit) * 0.85);
+    --kp-panel-border: var(--border);
+    --kp-blue: var(--blue, light-dark(#5c7ebc, #8aa9df));
+    display: grid;
+    gap: var(--kp-gap);
+    box-sizing: border-box;
+    padding: var(--kp-gap);
+    border: 1px solid var(--kp-blue);
+    border-radius: calc(var(--kp-unit) * 0.9);
+    color: var(--foreground);
+    background: var(--background);
+    container-type: inline-size;
+  }
+  #kp-architecture-cards h2,
+  #kp-architecture-cards h3,
+  #kp-architecture-cards p { margin: 0; }
+  #kp-architecture-cards h2,
+  #kp-architecture-cards h3,
+  #kp-architecture-cards strong { font-weight: 500; }
+  #kp-architecture-cards .kp-header,
+  #kp-architecture-cards .kp-panel-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.25em 1em;
+  }
+  #kp-architecture-cards .kp-header {
+    align-items: center;
+    padding: 0.15em 0 calc(var(--kp-unit) * 0.85);
+    margin-bottom: calc(var(--kp-unit) * 0.4);
+    border-bottom: 1px solid var(--kp-panel-border);
+  }
+  #kp-architecture-cards .kp-header h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.55em;
+  }
+  #kp-architecture-cards .kp-header h2 :is(svg, i) { color: var(--kp-blue); flex: none; }
+  #kp-architecture-cards .kp-muted,
+  #kp-architecture-cards .kp-connector,
+  #kp-architecture-cards .kp-caption,
+  #kp-architecture-cards .kp-tile > span,
+  #kp-architecture-cards .kp-storage > span { color: var(--muted-foreground); }
+  #kp-architecture-cards .kp-panel,
+  #kp-architecture-cards .kp-storage {
+    display: grid;
+    gap: calc(var(--kp-unit) * 0.55);
+    border: 1px solid var(--kp-panel-border);
+    border-radius: calc(var(--kp-unit) * 0.6);
+    padding: var(--kp-gap);
+  }
+  #kp-architecture-cards .kp-pipeline,
+  #kp-architecture-cards .kp-pair {
+    display: grid;
+    gap: calc(var(--kp-unit) * 0.5);
+  }
+  #kp-architecture-cards .kp-pipeline {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: stretch;
+  }
+  #kp-architecture-cards .kp-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #kp-architecture-cards .kp-tile,
+  #kp-architecture-cards .kp-storage {
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+  }
+  #kp-architecture-cards .kp-tile {
+    display: grid;
+    gap: 0.32em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: 0.68em 0.45em;
+    border-radius: calc(var(--kp-unit) * 0.6);
+    background: var(--muted);
+  }
+  #kp-architecture-cards .kp-storage > :is(i, svg) { margin-bottom: 0.2em; }
+  #kp-architecture-cards .kp-connector {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.55em;
+    text-align: center;
+  }
+  #kp-architecture-cards .kp-step-arrow { place-self: center; color: var(--muted-foreground); }
+  #kp-architecture-cards .kp-step-arrow::before { content: "→"; }
+  #kp-architecture-cards .kp-caption { text-align: center; }
+  @container (max-width: 380px) {
+    #kp-architecture-cards .kp-pipeline { grid-template-columns: 1fr; gap: 0.2em; }
+    #kp-architecture-cards .kp-step-arrow::before { content: "↓"; }
+  }
+</style>

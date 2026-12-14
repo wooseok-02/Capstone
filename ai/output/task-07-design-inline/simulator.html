@@ -1,0 +1,92 @@
+<div id="t07-simulator" class="card">
+<style>
+#t07-simulator{display:grid;gap:.7rem}#t07-simulator .head{display:flex;justify-content:space-between;gap:.6rem;flex-wrap:wrap}#t07-simulator .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}#t07-simulator .step{border-top:4px solid var(--border);padding-top:.35rem;color:var(--muted-foreground)}#t07-simulator .step[aria-current]{border-color:var(--green);color:var(--foreground)}#t07-simulator .pass{color:var(--green)}#t07-simulator .result{padding:.65rem;background:var(--muted);color:var(--muted-foreground);border-radius:.65rem}#t07-simulator [hidden]{display:none}
+</style>
+<div class="viz-controls">
+<label class="form-label">검색 결과 예시
+<select class="form-select" data-case>
+<option value="normal">후보 3개</option><option value="tie">1위·2위 동점</option><option value="empty">후보 없음</option>
+</select></label>
+<label class="form-label">예시 임계값 <output data-value class="tabular-nums">0.90</output>
+<input type="range" min="0.75" max="1" step="0.01" value="0.90" class="form-range" data-cutoff></label>
+</div>
+<hr>
+<div class="head"><strong>실행 상태</strong><span data-step class="tabular-nums">1 / 3</span></div>
+<div class="steps"><span class="step" aria-current="step">검색 입력</span><span class="step">1위 비교</span><span class="step">선별 결과</span></div>
+<table class="table table-sm"><thead><tr><th scope="col">순위</th><th scope="col">과거 후보</th><th scope="col">점수</th><th scope="col">판정</th></tr></thead><tbody data-rows></tbody></table>
+<p class="result" data-result aria-live="polite"></p>
+<div class="viz-row"><button class="btn" type="button" data-prev>‹ 이전</button><button class="btn" type="button" data-reset>초기화</button><button class="btn btn-primary" type="button" data-next>다음 ›</button></div>
+<script>
+(() => {
+  const root = document.getElementById("t07-simulator");
+  const get = (name) => root.querySelector("[data-" + name + "]");
+  const select = get("case");
+  const slider = get("cutoff");
+  const prev = get("prev");
+  const next = get("next");
+  const steps = [...root.querySelectorAll(".step")];
+  const examples = {
+    normal: [["A · 청크 3", .91], ["A · 청크 7", .86], ["B · 청크 2", .81]],
+    tie: [["A · 청크 3", .90], ["B · 청크 2", .90]],
+    empty: [],
+  };
+  let step = 0;
+
+  function render() {
+    const rows = examples[select.value];
+    const cutoff = Number(slider.value);
+    const best = rows[0];
+    const accepted = best && best[1] >= cutoff;
+
+    get("value").textContent = cutoff.toFixed(2);
+    get("step").textContent = (step + 1) + " / 3";
+    prev.disabled = step === 0;
+    next.disabled = step === 2;
+    steps.forEach((item, index) => {
+      if (index === step) item.setAttribute("aria-current", "step");
+      else item.removeAttribute("aria-current");
+    });
+    get("rows").replaceChildren(...rows.map(([label, score], index) => {
+      const row = document.createElement("tr");
+      let verdict = "대기";
+      if (step > 0) {
+        verdict = index === 0 ? (accepted ? "기준 충족" : "기준 미달") : "후순위";
+        if (step === 2 && index === 0 && accepted) {
+          verdict = "최종 선택";
+          row.classList.add("pass");
+        }
+      }
+      for (const value of [index + 1, label, score.toFixed(2), verdict]) {
+        const cell = document.createElement("td");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      return row;
+    }));
+    if (step === 0) {
+      get("result").textContent = "검색 후보 " + rows.length + "개 · 판정 대기";
+    } else if (step === 1) {
+      get("result").textContent = best
+        ? best[1].toFixed(2) + (accepted ? " ≥ " : " < ") + cutoff.toFixed(2)
+        : "빈 목록 · 비교 생략";
+    } else {
+      get("result").textContent = accepted
+        ? "CandidatePair 1개 · " + best[0] + "의 버전 ID와 양쪽 근거"
+        : "None · 선별된 후보 0개";
+    }
+  }
+
+  slider.addEventListener("input", render);
+  select.addEventListener("change", () => { step = 0; render(); });
+  prev.addEventListener("click", () => { step -= 1; render(); });
+  next.addEventListener("click", () => { step += 1; render(); });
+  get("reset").addEventListener("click", () => {
+    step = 0;
+    select.value = "normal";
+    slider.value = ".90";
+    render();
+  });
+  render();
+})();
+</script>
+</div>

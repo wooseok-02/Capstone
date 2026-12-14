@@ -1,0 +1,150 @@
+<section id="kp-upload-architecture" aria-labelledby="kp-architecture-title">
+  <header>
+    <p class="text-small text-muted">Knowledge Pet · AI 서버</p>
+    <h2 id="kp-architecture-title">문서 업로드와 관련 기록 알림</h2>
+  </header>
+
+  <div class="arch-graph" aria-label="업로드 API의 문서 저장, 검색, 알림 연결 구조">
+    <div class="arch-entry">백엔드 · R2 파일 URL과 문서 식별자 전달</div>
+    <div class="arch-edge"><span aria-hidden="true">↓</span> HTTP POST</div>
+    <div class="arch-controller">
+      <strong>FastAPI <code>/upload</code></strong>
+      <span>저장이 성공하면 검색을 호출하고 최종 응답을 결정</span>
+    </div>
+    <div class="arch-edge"><span aria-hidden="true">↓</span> Python 함수 직접 호출</div>
+
+    <div class="arch-lanes">
+      <div class="arch-lane">
+        <h3>문서 인덱싱</h3>
+        <p>Unstructured로 로드하고 LangChain으로 분할한 뒤 MiniLM으로 임베딩</p>
+        <div class="arch-edge"><span aria-hidden="true">↓</span> 청크·벡터 저장</div>
+      </div>
+      <div class="arch-lane">
+        <h3>관련 청크 검색</h3>
+        <p>같은 사용자 범위에서 원본 문서를 제외하고 코사인 유사도 상위 3쌍 조회</p>
+        <div class="arch-edge"><span aria-hidden="true">↕</span> 비교할 청크 조회</div>
+      </div>
+    </div>
+
+    <div class="arch-database">PostgreSQL + pgvector <span class="text-muted">· 공용 청크 저장소</span></div>
+    <div class="arch-proposed" data-proposed>
+      <p class="arch-edge"><span aria-hidden="true">↳</span> 검색 서비스가 후보를 반환하면 Python이 호출</p>
+      <p><strong>근거 기반 알림 생성</strong> <span class="text-small text-muted">· 예시 설계</span></p>
+      <p class="text-small">Python이 생성 여부를 결정하고, LLM은 원문 청크 쌍에서 연결 이유와 인용을 구성</p>
+    </div>
+  </div>
+
+  <div class="arch-cases">
+    <h3>요청 결과 확인</h3>
+    <div class="viz-controls" role="group" aria-label="요청 시나리오">
+      <button type="button" class="btn" data-case="found" aria-pressed="true">후보 있음</button>
+      <button type="button" class="btn" data-case="empty" aria-pressed="false">후보 없음</button>
+      <button type="button" class="btn" data-case="search-error" aria-pressed="false">검색 오류</button>
+      <button type="button" class="btn" data-case="save-error" aria-pressed="false">저장 오류</button>
+    </div>
+    <div class="card arch-result" aria-live="polite" aria-atomic="true">
+      <p><strong data-result>현재 HTTP 200 · notification = null</strong></p>
+      <p class="text-small" data-reason>현재는 검색 결과를 로그에 남깁니다. 예시 설계에서는 유효한 근거가 생성되면 알림을 응답에 포함합니다.</p>
+    </div>
+  </div>
+
+  <div>
+    <h3>주요 함수와 역할</h3>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">코드</th><th scope="col">책임</th></tr></thead>
+      <tbody>
+        <tr><td><code>receive_folder_file()</code><br><span class="text-small text-muted">api/upload.py</span></td><td>처리 순서와 오류 응답을 제어</td></tr>
+        <tr><td><code>save_chunks()</code><br><span class="text-small text-muted">repository/chunk_repository.py</span></td><td>소유권을 검증한 뒤 버전별로 청크를 저장하거나 재사용</td></tr>
+        <tr><td><code>search_document_candidates()</code><br><span class="text-small text-muted">service/similarity_search.py</span></td><td>SQL 검색 결과를 순위가 있는 후보 목록으로 변환</td></tr>
+        <tr><td><code>search_candidate_pairs()</code><br><span class="text-small text-muted">repository/similarity_repository.py</span></td><td>pgvector로 거리 계산과 후보 순위 결정</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<style>
+  #kp-upload-architecture {
+    display: grid;
+    gap: calc(var(--font-size-base) * 1.15);
+  }
+  #kp-upload-architecture header { padding-inline-end: 5em; }
+  #kp-upload-architecture strong { font-weight: 500; }
+  #kp-upload-architecture .arch-graph {
+    display: grid;
+    text-align: center;
+    gap: 0.45em;
+  }
+  #kp-upload-architecture .arch-controller {
+    display: grid;
+    gap: 0.25em;
+    background: var(--accent);
+    color: var(--accent-foreground);
+    padding: 0.7em;
+  }
+  #kp-upload-architecture .arch-edge { color: var(--muted-foreground); }
+  #kp-upload-architecture .arch-lanes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.7em;
+  }
+  #kp-upload-architecture .arch-lane {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 3;
+    gap: 0.45em;
+    padding-inline: 0.25em;
+  }
+  #kp-upload-architecture .arch-database {
+    padding-block: 0.5em;
+    border-block: 1px solid var(--border);
+  }
+  #kp-upload-architecture .arch-proposed {
+    display: grid;
+    gap: 0.25em;
+    margin-top: 0.45em;
+  }
+  #kp-upload-architecture .arch-proposed[data-inactive] strong { color: var(--muted-foreground); }
+  #kp-upload-architecture .arch-cases { display: grid; gap: 0.55em; }
+  #kp-upload-architecture .arch-result p + p { margin-top: 0.25em; }
+  #kp-upload-architecture table { margin-top: 0.4em; }
+  #kp-upload-architecture td { overflow-wrap: anywhere; }
+</style>
+<script>
+  (() => {
+    const root = document.getElementById("kp-upload-architecture");
+    const buttons = root.querySelectorAll("[data-case]");
+    const proposed = root.querySelector("[data-proposed]");
+    const result = root.querySelector("[data-result]");
+    const reason = root.querySelector("[data-reason]");
+    const outcomes = {
+      found: {
+        status: "현재 HTTP 200 · notification = null",
+        reason: "현재는 검색 결과를 로그에 남깁니다. 예시 설계에서는 유효한 근거가 생성되면 알림을 응답에 포함합니다."
+      },
+      empty: {
+        status: "HTTP 200 · notification = null",
+        reason: "청크 저장은 성공했습니다. 관련 후보가 없어 예시 설계에서도 알림 생성을 건너뜁니다."
+      },
+      "search-error": {
+        status: "HTTP 200 · notification = null",
+        reason: "청크 저장은 성공했습니다. 검색 예외를 서버 로그에 남기고 저장 결과를 반환합니다."
+      },
+      "save-error": {
+        status: "HTTP 500 · DB_SAVE_FAILED",
+        reason: "청크 저장 중 예외가 발생하면 검색을 호출하기 전에 실패 응답을 반환합니다."
+      }
+    };
+
+    for (const button of buttons) {
+      button.addEventListener("click", () => {
+        const scenario = button.dataset.case;
+        const outcome = outcomes[scenario];
+        for (const choice of buttons) {
+          choice.setAttribute("aria-pressed", String(choice === button));
+        }
+        proposed.toggleAttribute("data-inactive", scenario !== "found");
+        result.textContent = outcome.status;
+        reason.textContent = outcome.reason;
+      });
+    }
+  })();
+</script>

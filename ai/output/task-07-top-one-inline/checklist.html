@@ -1,0 +1,47 @@
+<div id="t07-checklist" class="card">
+<style>
+#t07-checklist{display:grid;gap:.6rem}#t07-checklist .top,#t07-checklist .actions{display:flex;justify-content:space-between;align-items:center;gap:.65rem;flex-wrap:wrap}#t07-checklist .actions button{flex:1 1 9rem}#t07-checklist .viz-stat-value{color:var(--green)}#t07-checklist .progress-bar{background:var(--green)}#t07-checklist label:has(input:checked) span{text-decoration:line-through;color:var(--muted-foreground)}
+</style>
+<div class="top"><div><h3>작업 07 완료 체크리스트</h3><p class="text-muted" data-count>0 / 5 항목 완료</p></div><output class="viz-stat-value tabular-nums" data-percent>0%</output></div>
+<div class="progress" role="progressbar" aria-label="작업 07 점검률" aria-valuenow="0"><div class="progress-bar" style="width:0%"></div></div>
+<hr>
+<label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">실제 CLI 결과에서 관련 기록과 표현만 비슷한 기록을 원문으로 대조했다</span></label>
+<label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">초기 임계값과 경계 사례를 기록하고 환경변수에 설정했다</span></label>
+<label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">CLI 상한 3과 Upload 상한 1 전달을 자동 테스트로 검증했다</span></label>
+<label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">실제 Upload에서 DB 반환 최대 1쌍과 선별 0·1개 분기를 확인했다</span></label>
+<label class="form-check"><input class="form-check-input" type="checkbox"><span class="form-check-label">선택된 버전 ID와 양쪽 근거 청크를 확인했다</span></label>
+<hr>
+<p class="text-muted" data-status aria-live="polite">남은 검증 항목 5개</p>
+<div class="actions"><button class="btn" type="button" data-reset>↶ 초기화</button><button class="btn btn-primary" type="button" data-confirm disabled>작업 완료 확인 →</button></div>
+<script>
+(() => {
+  const root = document.getElementById("t07-checklist");
+  const items = [...root.querySelectorAll("input")];
+  const progress = root.querySelector("[role=progressbar]");
+  const status = root.querySelector("[data-status]");
+  const confirm = root.querySelector("[data-confirm]");
+
+  function render() {
+    const count = items.filter((item) => item.checked).length;
+    const remaining = items.length - count;
+    const percent = Math.round(100 * count / items.length);
+    root.querySelector("[data-count]").textContent = count + " / " + items.length + " 항목 완료";
+    root.querySelector("[data-percent]").textContent = percent + "%";
+    progress.setAttribute("aria-valuenow", String(percent));
+    progress.querySelector(".progress-bar").style.width = percent + "%";
+    confirm.disabled = remaining > 0;
+    status.textContent = remaining ? "남은 검증 항목 " + remaining + "개" : "모든 검증 항목 점검 완료";
+  }
+
+  for (const item of items) item.addEventListener("change", render);
+  root.querySelector("[data-reset]").addEventListener("click", () => {
+    for (const item of items) item.checked = false;
+    render();
+  });
+  confirm.addEventListener("click", () => {
+    status.textContent = "개인 점검 완료 · 프로젝트 진행률은 채팅에서 완료 확인 후 반영됩니다.";
+  });
+  render();
+})();
+</script>
+</div>

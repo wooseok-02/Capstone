@@ -1,0 +1,15 @@
+<div id="t07-files" class="card">
+<style>
+#t07-files ul{list-style:none;margin:.25rem 0;padding-inline-start:1.1rem}#t07-files>ul{padding:0}#t07-files li{margin:.25rem 0;overflow-wrap:anywhere}#t07-files .new{color:var(--green)}#t07-files .edit{color:light-dark(#85580c,#f1ba60)}
+</style>
+<div class="viz-row"><span class="new">🟢 신규</span><span class="edit">🟡 수정</span><span>⚪ 유지</span></div>
+<hr>
+<ul><li>📁 <strong>ai/</strong><ul>
+<li>📄 <code class="edit">.env.example</code> · 임계값 설정 키 문서화</li>
+<li>📁 <strong>api/</strong><ul><li>📄 <code class="edit">upload.py</code> · 저장·검색 뒤 선별 호출</li></ul></li>
+<li>📁 <strong>service/</strong><ul><li>📄 <code class="new">candidate_selection.py</code> · 1위 청크 쌍 선별</li><li>📄 <code>similarity_search.py</code> · 검색 및 개발자 CLI</li></ul></li>
+<li>📁 <strong>schema/</strong><ul><li>📄 <code>similarity.py</code> · 기존 검색 결과 타입</li></ul></li>
+<li>📁 <strong>repository/</strong><ul><li>📄 <code>similarity_repository.py</code> · 기존 Top-3 쿼리</li></ul></li>
+<li>📁 <strong>test/</strong><ul><li>📄 <code class="new">test_candidate_selection.py</code> · 점수 판정 테스트</li><li>📄 <code class="edit">test_upload_api.py</code> · Upload 연동 검증</li><li>📄 <code>test_similarity_search.py</code> · 검색 회귀 검증</li></ul></li>
+</ul></li></ul>
+</div>

@@ -1,0 +1,10 @@
+<div id="t07-flow" class="card">
+<style>
+#t07-flow{display:grid;gap:.65rem}#t07-flow .flow{border:1px solid var(--border);border-radius:.75rem;padding:.75rem;overflow-wrap:anywhere}#t07-flow .active{border-color:var(--blue)}#t07-flow .input{background:var(--muted);color:var(--muted-foreground)}#t07-flow .arrow{text-align:center;color:var(--muted-foreground)}#t07-flow .flow p+p{margin-top:.25rem}
+</style>
+<div class="flow input"><p>입력 · <strong>SearchResult</strong></p><div class="viz-row"><span>1위 A · 0.91</span><span>2위 A · 0.86</span><span>3위 B · 0.81</span></div></div>
+<div class="arrow">↓ 순위가 결정된 청크 쌍</div>
+<div class="flow active"><p><strong><code>select_related_candidate()</code></strong></p><p>첫 후보의 원본 점수 <code>0.91</code> ≥ 예시 기준 <code>0.90</code></p></div>
+<div class="arrow">↓ 기존 객체 반환</div>
+<div class="flow"><p>출력 · <strong>CandidatePair</strong></p><p><code>source</code> 기준 청크 · <code>related</code> 과거 청크와 버전 ID</p></div>
+</div>

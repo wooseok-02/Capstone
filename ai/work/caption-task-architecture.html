@@ -1,0 +1,37 @@
+<section id="caption-task-architecture" aria-labelledby="caption-task-arch-title">
+  <h3 id="caption-task-arch-title">요청 접수와 작업 조회</h3>
+  <div class="caption-client">클라이언트</div>
+  <div class="caption-edges"><span>↓ 영상 ID</span><span>↓ 작업 ID</span></div>
+  <section class="caption-control" aria-labelledby="caption-task-fastapi">
+    <header><h3 id="caption-task-fastapi">FastAPI</h3><span class="text-small text-muted">요청 검증 · 응답 결정</span></header>
+    <div class="caption-pair">
+      <section class="caption-feature">
+        <h3>작업 등록</h3><code>POST /caption-jobs</code>
+        <p>기존 작업을 재사용하거나 새 작업을 <code>queued</code>로 등록</p>
+      </section>
+      <section class="caption-feature">
+        <h3>상태 조회</h3><code>GET /caption-jobs/{job_id}</code>
+        <p>저장 상태를 HTTP 200으로 반환하거나, 없는 ID에는 404 반환</p>
+      </section>
+    </div>
+  </section>
+  <div class="caption-edges"><span>↓ 등록 · 중복 제어</span><span>↑ 조회 결과</span></div>
+  <section class="caption-db">
+    <h3>PostgreSQL</h3>
+    <p><code>caption_jobs</code> · 작업 ID, 영상 ID, 상태, 결과 파일 키</p>
+    <p class="text-small text-muted">작업 02의 Python 워커가 이 테이블에서 대기 작업을 가져옴</p>
+  </section>
+</section>
+<style>
+  #caption-task-architecture { display:grid; gap:.5em; container-type:inline-size; }
+  #caption-task-architecture :is(h3,p) { margin:0; }
+  #caption-task-architecture .caption-client { text-align:center; margin-top:.35em; }
+  #caption-task-architecture .caption-edges,#caption-task-architecture .caption-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.6em; }
+  #caption-task-architecture .caption-edges { text-align:center; color:var(--muted-foreground); }
+  #caption-task-architecture .caption-control { display:grid; gap:.65em; padding:.75em; border:1px solid var(--blue); border-radius:.8em; }
+  #caption-task-architecture .caption-control header { display:flex; align-items:baseline; justify-content:space-between; gap:.3em; flex-wrap:wrap; }
+  #caption-task-architecture :is(.caption-feature,.caption-db) { display:grid; gap:.3em; padding:.65em; border:1px solid var(--border); border-radius:.5em; }
+  #caption-task-architecture .caption-feature { background:var(--muted); }
+  #caption-task-architecture .caption-feature code { overflow-wrap:anywhere; }
+  #caption-task-architecture .caption-db { text-align:center; }
+</style>

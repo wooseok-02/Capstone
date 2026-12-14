@@ -1,0 +1,30 @@
+<div id="t07-architecture">
+<style>
+#t07-architecture{display:grid;gap:.65rem}#t07-architecture .box{border:1px solid var(--border);border-radius:.85rem;padding:.75rem;display:grid;gap:.55rem;overflow-wrap:anywhere}#t07-architecture .boundary{border-color:var(--blue)}#t07-architecture .current{border-color:var(--green)}#t07-architecture .blue{color:var(--blue)}#t07-architecture .green{color:var(--green)}#t07-architecture .arrow{text-align:center;color:var(--muted-foreground)}#t07-architecture .pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem}#t07-architecture .muted{background:var(--muted);color:var(--muted-foreground)}@media(max-width:480px){#t07-architecture .pair{grid-template-columns:1fr}}
+</style>
+<div class="box muted"><div><strong>백엔드 → POST /upload</strong></div><div><code>UploadRequest</code> · 사용자 ID, 기준 문서 버전 ID, 원본 URL</div></div>
+<div class="arrow">↓ 요청 데이터</div>
+<div class="box boundary">
+<div><strong class="blue">AI 서버 · api/upload.py</strong><br><code>receive_folder_file(request)</code> · 저장 후 검색과 선별을 호출</div>
+<div class="pair">
+<div class="box"><div><strong>청크 저장</strong><br><code>save_chunks()</code></div><div class="text-small">청크와 벡터 → <code>ChunkSaveResult</code></div></div>
+<div class="box"><div><strong>유사도 검색</strong><br><code>search_document_candidates()</code></div><div class="text-small">저장 성공 후 사용자 ID와 버전 ID로 1회 조회</div></div>
+</div>
+<div class="box boundary"><div><strong class="blue">PostgreSQL · pgvector</strong> · <code>repository/similarity_repository.py</code></div><div class="text-small"><code>load_search_source()</code> · 소유권 확인 → <code>search_candidate_pairs()</code> · 같은 사용자 청크 코사인 Top-3</div></div>
+<div class="arrow">↓ 검색 서비스가 <code>SearchResult</code> 반환 · 점수순 <code>CandidatePair</code> 최대 3개</div>
+<div class="box current">
+<div><strong class="green">후보 선별 · service/candidate_selection.py</strong><br><code>select_related_candidate(result, min_score=...)</code></div>
+<div class="pair">
+<div class="box muted"><strong>첫 번째 후보 읽기</strong><span class="text-small"><code>result.candidates[0]</code></span></div>
+<div class="box muted"><strong>임계값 비교</strong><span class="text-small"><code>similarity_score &gt;= min_score</code></span></div>
+</div>
+</div>
+<div class="arrow">↓ 점수 판정</div>
+<div class="pair">
+<div class="box"><div>✓ <strong>기준 충족</strong></div><div><code>CandidatePair</code> 1개</div><div class="text-small">버전 ID · 양쪽 청크 · 점수</div></div>
+<div class="box"><div>○ <strong>빈 목록 · 기준 미달 · 기준 미설정</strong></div><div><code>None</code></div></div>
+</div>
+</div>
+<div class="arrow">↓ 백엔드 응답</div>
+<div class="box muted"><div><strong>UploadSuccessResponse</strong></div><div><code>chunk_count</code> · <code>notification: null</code></div></div>
+</div>

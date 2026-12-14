@@ -1,0 +1,27 @@
+<div id="cli06-arch">
+ <style>
+ #cli06-arch {display:grid;gap:8px;overflow-wrap:anywhere}
+ #cli06-arch .frame06 {min-inline-size:0;border:1px solid var(--blue,#3978af);border-radius:10px;margin:0;padding:8px 12px}
+ #cli06-arch .frame06 legend {padding-inline:5px}
+ #cli06-arch .path06 {display:grid;gap:6px}
+ #cli06-arch .focus06 {color:var(--green,#318957)}
+ #cli06-arch .arrow06 {text-align:center;color:var(--muted-foreground)}
+ #cli06-arch .roles06 {display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+ </style>
+ <fieldset class="frame06">
+  <legend>개발자 터미널</legend>
+  <div class="path06"><strong class="focus06"><code>python -m service.similarity_search</code></strong><small><code>user_id: int</code> · <code>document_version_id: UUID</code></small></div>
+ </fieldset>
+ <div class="arrow06" aria-hidden="true">↓</div>
+ <fieldset class="frame06">
+  <legend>AI 서버 코드</legend>
+  <div class="roles06">
+   <fieldset class="frame06"><legend><code>service/similarity_search.py</code></legend><div class="path06"><strong><code>search_document_candidates()</code></strong><small>검색 호출 → <code>CandidatePair</code> 순위 지정 → <code>SearchResult</code></small></div></fieldset>
+   <fieldset class="frame06"><legend><code>repository/similarity_repository.py</code></legend><div class="path06"><strong><code>load_search_source()</code></strong><small>기준 문서 소유자 검증</small><strong><code>search_candidate_pairs()</code></strong><small>동일 사용자 후보의 청크별 최고점 → 최대 3행</small></div></fieldset>
+  </div>
+  <div class="arrow06"><code>search_document_candidates()</code> → 소유자 검증 → 후보 조회</div>
+ </fieldset>
+ <div class="arrow06">↓ 조회 · ↑ 청크 및 코사인 점수</div>
+ <fieldset class="frame06"><legend>PostgreSQL + pgvector</legend><small><code>chunks</code> · <code>document_versions</code> · <code>documents</code> · <code>folders</code></small></fieldset>
+ <div class="arrow06">↑ 성공 시 <code>SearchResult</code> JSON · 소스 미확인 시 종료 코드 1</div>
+</div>

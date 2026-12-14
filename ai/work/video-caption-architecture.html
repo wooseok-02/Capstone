@@ -1,0 +1,153 @@
+<section id="caption-architecture" aria-labelledby="caption-title">
+  <header class="caption-heading">
+    <h2 id="caption-title">영상 자막 자동 생성</h2>
+    <p class="text-small text-muted">기술 아키텍처 · 설계 예시</p>
+  </header>
+
+  <div class="caption-entry">
+    <div><h3>자막 요청</h3><p class="text-small text-muted">FastAPI · 영상 ID로 작업 등록</p></div>
+    <div><h3>작업 상태</h3><p class="text-small text-muted">PostgreSQL · 대기 중인 작업 보관</p></div>
+  </div>
+  <p class="caption-edge"><span aria-hidden="true">↓</span> 작업 ID · 원본 영상 위치</p>
+
+  <section class="caption-control" aria-labelledby="caption-controller">
+    <header class="caption-control-heading">
+      <h3 id="caption-controller"><i data-lucide="workflow" aria-hidden="true"></i> Python Worker</h3>
+      <span class="caption-control-label text-small">실행 제어</span>
+    </header>
+    <p class="caption-owner text-small">PostgreSQL에서 대기 작업을 하나 가져와 실행하고, 결과에 따라 완료·재시도·실패를 결정</p>
+
+    <section class="caption-function" aria-labelledby="caption-audio">
+      <h3 id="caption-audio">음성 추출</h3>
+      <div class="caption-tiles">
+        <div><strong>S3</strong><span>원본 영상 읽기</span></div>
+        <div><strong>FFmpeg</strong><span>영상에서 오디오 추출</span></div>
+      </div>
+    </section>
+
+    <p class="caption-edge"><span aria-hidden="true">↓</span> 오디오</p>
+
+    <section class="caption-function" aria-labelledby="caption-transcribe">
+      <h3 id="caption-transcribe">음성 전사</h3>
+      <div class="caption-tiles caption-single">
+        <div><strong>Whisper</strong><span>음성을 텍스트로 변환하고 구간별 시간을 반환</span></div>
+      </div>
+    </section>
+
+    <p class="caption-edge"><span aria-hidden="true">↓</span> 텍스트 · 구간별 시작 및 종료 시간</p>
+
+    <section class="caption-function" aria-labelledby="caption-publish">
+      <h3 id="caption-publish">자막 파일 발행</h3>
+      <div class="caption-tiles">
+        <div><strong>WebVTT</strong><span>전사 결과를 재생용 자막으로 구성</span></div>
+        <div><strong>S3</strong><span>자막 파일 저장</span></div>
+      </div>
+    </section>
+
+    <div class="caption-routes" aria-label="작업 결과에 따른 분기">
+      <p><strong>저장 성공</strong><span>→ 완료 + 자막 경로</span></p>
+      <p><strong>일시적 오류</strong><span>→ 대기열로 돌려 재시도</span></p>
+      <p><strong>재시도 한도 초과 · 손상된 영상</strong><span>→ 실패 기록</span></p>
+    </div>
+  </section>
+
+  <p class="caption-edge"><span aria-hidden="true">↓</span> 상태 · 결과 경로 저장</p>
+  <div class="caption-output">
+    <h3>결과 조회</h3>
+    <p class="text-small text-muted">FastAPI · 작업 ID로 상태 조회 · 완료된 경우 자막 링크 반환</p>
+  </div>
+
+  <section aria-labelledby="caption-functions-title" class="caption-functions">
+    <h3 id="caption-functions-title">주요 함수 <span class="text-small text-muted">· 설계 기준</span></h3>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">함수</th><th scope="col">역할</th></tr></thead>
+      <tbody>
+        <tr><td><code>enqueue_caption_job()</code></td><td>대기 작업을 등록하고 작업 ID를 반환</td></tr>
+        <tr><td><code>run_caption_job()</code></td><td>음성 추출·전사·발행을 호출하고 결과 상태를 결정</td></tr>
+        <tr><td><code>get_caption_job()</code></td><td>저장된 상태와 자막 경로를 조회</td></tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+<style>
+  #caption-architecture {
+    --cp-size: var(--font-size-base, 14px);
+    --cp-space: calc(var(--cp-size) * 0.75);
+    --cp-blue: var(--blue);
+    display: grid;
+    gap: var(--cp-space);
+    container-type: inline-size;
+  }
+  #caption-architecture :is(h2,h3,p) { margin: 0; }
+  #caption-architecture strong { font-weight: 500; }
+  #caption-architecture .caption-heading { display: grid; gap: 0.25em; padding-inline-end: 5em; }
+  #caption-architecture .caption-entry {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: var(--cp-space);
+  }
+  #caption-architecture :is(.caption-entry > div,.caption-output) {
+    display: grid;
+    gap: 0.25em;
+    padding: var(--cp-space);
+    border: 1px solid var(--border);
+    border-radius: 0.65em;
+  }
+  #caption-architecture .caption-control {
+    display: grid;
+    gap: var(--cp-space);
+    padding: var(--cp-space);
+    border: 1px solid var(--cp-blue);
+    border-radius: 0.8em;
+  }
+  #caption-architecture .caption-control-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.2em 0.9em;
+  }
+  #caption-architecture .caption-control-heading h3 { display: flex; align-items: center; gap: 0.5em; }
+  #caption-architecture .caption-control-heading :is(svg,i) { color: var(--cp-blue); }
+  #caption-architecture .caption-control-label { color: var(--muted-foreground); }
+  #caption-architecture .caption-owner { padding-bottom: var(--cp-space); border-bottom: 1px solid var(--border); }
+  #caption-architecture .caption-function {
+    display: grid;
+    gap: var(--cp-space);
+    padding: var(--cp-space);
+    background: var(--card);
+    color: var(--card-foreground);
+    border: 1px solid var(--border);
+    border-radius: 0.65em;
+  }
+  #caption-architecture .caption-tiles { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--cp-space); }
+  #caption-architecture .caption-single { grid-template-columns: minmax(0,1fr); }
+  #caption-architecture .caption-tiles > div {
+    display: grid;
+    align-content: center;
+    gap: 0.25em;
+    text-align: center;
+    padding: var(--cp-space);
+    background: var(--muted);
+    color: var(--foreground);
+    border-radius: 0.45em;
+  }
+  #caption-architecture .caption-tiles span,
+  #caption-architecture .caption-edge,
+  #caption-architecture .caption-routes span { color: var(--muted-foreground); }
+  #caption-architecture .caption-edge { display: flex; justify-content: center; align-items: center; gap: 0.5em; text-align: center; }
+  #caption-architecture .caption-routes {
+    display: grid;
+    grid-template-columns: repeat(3,minmax(0,1fr));
+    gap: var(--cp-space);
+    border-top: 1px solid var(--border);
+    padding-top: var(--cp-space);
+  }
+  #caption-architecture .caption-routes > p { display: grid; gap: 0.25em; align-content: start; }
+  #caption-architecture .caption-functions { display: grid; gap: 0.3em; }
+  #caption-architecture td { overflow-wrap: anywhere; }
+  @container (max-width: 445px) {
+    #caption-architecture .caption-routes { grid-template-columns: minmax(0,1fr); }
+    #caption-architecture .caption-routes > p { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  }
+</style>

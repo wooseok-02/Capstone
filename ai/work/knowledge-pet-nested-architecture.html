@@ -1,0 +1,109 @@
+<section id="kp-nested-architecture" aria-labelledby="kp-nested-title">
+  <header>
+    <p class="text-small text-muted">Knowledge Pet · AI 서버</p>
+    <h2 id="kp-nested-title">업로드와 관련 기록 알림</h2>
+  </header>
+
+  <div class="kp-boundary">
+    <h3>백엔드</h3>
+    <p class="text-small text-muted">파일 URL · 사용자 ID · 문서 버전 ID</p>
+  </div>
+  <div class="kp-connection"><span aria-hidden="true">↓</span> <code>POST /upload</code></div>
+
+  <div class="card kp-controller" role="group" aria-labelledby="kp-nested-controller">
+    <header class="kp-controller-heading">
+      <p class="text-small text-muted">실행 제어</p>
+      <h3 id="kp-nested-controller">FastAPI + Python</h3>
+      <p>각 기능을 직접 호출하고 결과에 따라 다음 호출과 응답을 결정</p>
+    </header>
+
+    <div class="kp-functions">
+      <section class="kp-function" aria-labelledby="kp-nested-index">
+        <h3 id="kp-nested-index">문서 인덱싱</h3>
+        <p class="kp-technology text-small">Unstructured · LangChain · MiniLM</p>
+        <p>원문을 청크와 벡터로 변환</p>
+        <p class="kp-transfer text-small text-muted">청크·벡터 <span aria-hidden="true">→</span> 공용 청크 저장소에 저장</p>
+      </section>
+
+      <div class="kp-connection"><span aria-hidden="true">↓</span> 저장 성공</div>
+
+      <section class="kp-function" aria-labelledby="kp-nested-search">
+        <h3 id="kp-nested-search">관련 기록 검색</h3>
+        <p class="kp-technology text-small">PostgreSQL · pgvector</p>
+        <p>같은 사용자의 다른 문서에서 코사인 유사도가 높은 청크 쌍을 최대 3개 반환</p>
+        <p class="kp-transfer text-small text-muted">공용 청크 저장소에서 비교할 청크 조회</p>
+      </section>
+
+      <div class="kp-connection"><span aria-hidden="true">↓</span> 후보 있음 · 원문 청크 쌍 전달 <span class="text-small">예시 설계</span></div>
+
+      <section class="kp-function" aria-labelledby="kp-nested-notify">
+        <h3 id="kp-nested-notify">근거 기반 알림 <span class="text-small text-muted">· 예시 설계</span></h3>
+        <p class="kp-technology text-small">LLM · Notification 스키마</p>
+        <p>원문 인용을 선택하고 연결 이유를 작성</p>
+        <p class="kp-transfer text-small text-muted">알림 데이터 <span aria-hidden="true">→</span> Python에 반환</p>
+      </section>
+    </div>
+  </div>
+
+  <div class="kp-connection"><span aria-hidden="true">↓</span> HTTP 응답</div>
+  <section class="kp-response" aria-labelledby="kp-nested-response">
+    <h3 id="kp-nested-response">백엔드 응답</h3>
+    <dl>
+      <div><dt>저장 실패</dt><dd><code>500</code> · 검색 전에 종료</dd></div>
+      <div><dt>저장 성공</dt><dd><code>200</code> · 현재는 알림 없이 저장 결과 반환</dd></div>
+      <div><dt>유효한 알림 생성 <span class="text-small text-muted">· 예시 설계</span></dt><dd><code>200</code> · 저장 결과와 알림 반환</dd></div>
+    </dl>
+    <p class="text-small text-muted">후보가 없거나 검색 중 오류가 발생하면 알림 없이 저장 결과를 반환</p>
+  </section>
+</section>
+<style>
+  #kp-nested-architecture {
+    --kp-space: calc(var(--font-size-base, 14px) * 0.85);
+    display: grid;
+    gap: calc(var(--kp-space) * 0.55);
+    container-type: inline-size;
+  }
+  #kp-nested-architecture h2,
+  #kp-nested-architecture h3,
+  #kp-nested-architecture p,
+  #kp-nested-architecture dl,
+  #kp-nested-architecture dd { margin: 0; }
+  #kp-nested-architecture > header { display: grid; gap: 0.2em; padding-inline-end: 5em; }
+  #kp-nested-architecture .kp-boundary { display: grid; gap: 0.2em; margin-top: var(--kp-space); }
+  #kp-nested-architecture .kp-connection {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.2em 0.55em;
+    color: var(--muted-foreground);
+  }
+  #kp-nested-architecture .kp-connection > [aria-hidden] { color: var(--foreground); }
+  #kp-nested-architecture .kp-controller { display: grid; gap: var(--kp-space); }
+  #kp-nested-architecture .kp-controller-heading { display: grid; gap: 0.28em; }
+  #kp-nested-architecture .kp-functions {
+    display: grid;
+    gap: 0.45em;
+    padding-inline-start: var(--kp-space);
+  }
+  #kp-nested-architecture .kp-function {
+    display: grid;
+    gap: 0.3em;
+    padding-block: 0.6em;
+    padding-inline-start: var(--kp-space);
+    border-inline-start: 2px solid var(--border);
+  }
+  #kp-nested-architecture .kp-function:last-child { border-inline-start-style: dashed; }
+  #kp-nested-architecture .kp-technology { color: var(--foreground); }
+  #kp-nested-architecture .kp-transfer { margin-top: 0.12em; }
+  #kp-nested-architecture .kp-response { display: grid; gap: 0.45em; }
+  #kp-nested-architecture .kp-response dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    gap: 0.15em 1em;
+    padding-block: 0.35em;
+    border-bottom: 1px solid var(--border);
+  }
+  @container (max-width: 430px) {
+    #kp-nested-architecture .kp-response dl > div { grid-template-columns: 1fr; }
+  }
+</style>

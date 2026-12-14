@@ -1,0 +1,65 @@
+<section id="caption-task-progress" aria-labelledby="caption-task-progress-title">
+  <h3 id="caption-task-progress-title">개발 진행률</h3>
+  <div class="progress-summary"><span>전체 작업</span><strong data-overall aria-live="polite">0 / 5 완료 · 0%</strong></div>
+  <div class="progress" role="progressbar" aria-label="전체 개발 진행률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-bar" style="width:0%"></div></div>
+  <dl>
+    <div><dt>작업 접수</dt><dd data-stage>0 / 1 · 0%</dd></div>
+    <div><dt>워커 처리</dt><dd>0 / 3 · 0%</dd></div>
+    <div><dt>연동 검증</dt><dd>0 / 1 · 0%</dd></div>
+  </dl>
+  <details open>
+    <summary><strong>작업 01 완료 기준</strong> <span data-check-count aria-live="polite">0 / 4</span></summary>
+    <fieldset>
+      <legend class="sr-only">검증을 마친 항목</legend>
+      <label class="form-check"><input class="form-check-input" type="checkbox" value="schema"><span class="form-check-label">빈 PostgreSQL DB에 스키마를 적용했다.</span></label>
+      <label class="form-check"><input class="form-check-input" type="checkbox" value="create"><span class="form-check-label">첫 등록이 HTTP 202와 queued 상태를 반환했다.</span></label>
+      <label class="form-check"><input class="form-check-input" type="checkbox" value="repeat"><span class="form-check-label">같은 영상을 재요청해도 DB에는 작업 한 건만 남았다.</span></label>
+      <label class="form-check"><input class="form-check-input" type="checkbox" value="lookup"><span class="form-check-label">등록된 작업 조회가 200, 없는 작업 조회가 404였다.</span></label>
+    </fieldset>
+  </details>
+</section>
+<style>
+  #caption-task-progress { display:grid; gap:.55em; }
+  #caption-task-progress h3,#caption-task-progress dl,#caption-task-progress dd { margin:0; }
+  #caption-task-progress strong { font-weight:500; }
+  #caption-task-progress .progress-summary,#caption-task-progress dl>div { display:flex; justify-content:space-between; gap:.5em; flex-wrap:wrap; }
+  #caption-task-progress dl { display:grid; gap:.2em; }
+  #caption-task-progress .progress { border-radius:1em; height:.55em; background:var(--muted); overflow:hidden; }
+  #caption-task-progress .progress-bar { height:100%; background:var(--green, light-dark(#148041,#55c786)); }
+  #caption-task-progress details { padding-top:.45em; border-top:1px solid var(--border); }
+  #caption-task-progress summary > span { margin-inline-start:.4em; color:var(--muted-foreground); }
+  #caption-task-progress fieldset { border:0; margin:.45em 0 0; padding:0; min-inline-size:0; }
+</style>
+<script>
+  (() => {
+    const root = document.getElementById("caption-task-progress");
+    const checks = Array.from(root.querySelectorAll("input[type=checkbox]"));
+    const bar = root.querySelector(".progress");
+    const fill = root.querySelector(".progress-bar");
+    function update() {
+      const count = checks.filter(check => check.checked).length;
+      const done = Number(count === checks.length);
+      const percent = done * 20;
+      root.querySelector("[data-check-count]").textContent = count + " / " + checks.length;
+      root.querySelector("[data-overall]").textContent = done + " / 5 완료 · " + percent + "%";
+      root.querySelector("[data-stage]").textContent = done + " / 1 · " + done * 100 + "%";
+      bar.setAttribute("aria-valuenow", String(percent));
+      fill.style.width = percent + "%";
+    }
+    function restore(snapshot) {
+      const ids = snapshot?.modelContent?.captionTask01Checks;
+      if (Array.isArray(ids)) for (const check of checks) check.checked = ids.includes(check.value);
+      update();
+    }
+    for (const check of checks) check.addEventListener("change", () => {
+      update();
+      const ids = checks.filter(item => item.checked).map(item => item.value);
+      window.openai?.setWidgetState?.({modelContent:{captionTask01Checks:ids},privateContent:null})?.catch(() => {});
+    });
+    window.addEventListener("openai:set_globals", event => {
+      const snapshot = event.detail?.globals?.widgetState;
+      if (snapshot) restore(snapshot);
+    });
+    restore(window.openai?.widgetState);
+  })();
+</script>

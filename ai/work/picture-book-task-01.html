@@ -1,0 +1,340 @@
+<article id="story-design-01" lang="ko">
+<style>
+#story-design-01{color:#191d20;background:#fff;font:16px/1.55 system-ui,-apple-system,sans-serif;box-sizing:border-box;max-width:100%;padding:4px 0 20px}
+#story-design-01 *{box-sizing:border-box}
+#story-design-01 h1,#story-design-01 h2,#story-design-01 h3,#story-design-01 p{margin:0}
+#story-design-01 h1{font-size:clamp(24px,4vw,36px);line-height:1.25;letter-spacing:-.035em;margin-bottom:18px}
+#story-design-01 h2{font-size:25px;letter-spacing:-.03em;margin-bottom:12px}
+#story-design-01 h3{font-size:16px;font-weight:650}
+#story-design-01 section{margin-top:28px}
+#story-design-01 .panel,#story-design-01 .box{border:1px solid #e6e6e6;border-radius:15px;padding:18px;background:#fff}
+#story-design-01 .box{border-radius:11px;padding:12px}
+#story-design-01 .frame{padding:10px}
+#story-design-01 .control{border-color:#6082c2}
+#story-design-01 .focus{border-color:#319985}
+#story-design-01 .blue{color:#416bb3}
+#story-design-01 .green,#story-design-01 .percent{color:#00672a}
+#story-design-01 .red{color:#ae2727}
+#story-design-01 .muted,#story-design-01 small{color:#686d70}
+#story-design-01 small{display:block;font-size:13px}
+#story-design-01 .percent{font-size:34px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+#story-design-01 .line{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#story-design-01 .track{height:8px;background:#f0f0f0;border-radius:999px;overflow:hidden;margin-top:10px}
+#story-design-01 .fill{height:100%;width:0;background:#319985;border-radius:inherit;transition:width .16s ease}
+#story-design-01 .stage+.stage{margin-top:10px}
+#story-design-01 hr{border:0;border-top:1px solid #e7e7e7;margin:15px 0}
+#story-design-01 .center{text-align:center}
+#story-design-01 .arrow{text-align:center;padding:9px 2px;color:#6b7073;font-size:14px}
+#story-design-01 .tiles{display:flex;align-items:stretch;gap:7px;margin-top:8px}
+#story-design-01 .tile{flex:1 1 0;min-width:0;overflow-wrap:anywhere;text-align:center;padding:10px 5px;border-radius:9px;background:#f4f4f4}
+#story-design-01 .tiles .arrow{align-self:center}
+#story-design-01 .fork{height:22px;margin:9px 25% 0;border-top:1px solid #9a9ea0;position:relative;display:flex;justify-content:space-between;color:#72777a}
+#story-design-01 .fork:before{content:"";position:absolute;left:50%;bottom:100%;height:9px;border-left:1px solid #9a9ea0}
+#story-design-01 .pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#story-design-01 table{width:100%;border-collapse:collapse;margin:8px 0;table-layout:fixed;font-size:14px}
+#story-design-01 th,#story-design-01 td{text-align:left;padding:8px 5px;border-bottom:1px solid #eee;vertical-align:top;overflow-wrap:anywhere}
+#story-design-01 tr:last-child td{border:0}
+#story-design-01 code,#story-design-01 pre{font-family:ui-monospace,monospace;font-size:.87em;overflow-wrap:anywhere}
+#story-design-01 pre{margin:8px 0 0;white-space:pre-wrap;tab-size:4}
+#story-design-01 details{border:1px solid #e6e6e6;border-radius:10px;padding:10px 12px;margin-top:8px}
+#story-design-01 summary{font-weight:650}
+#story-design-01 .terminal{margin:10px 0 0;border-radius:13px;background:#161c23;color:#e5eaf0;padding:14px}
+#story-design-01 .terminal small{color:#b7c0cc}
+#story-design-01 .terminal hr{border-color:#39434e}
+#story-design-01 .terminal .pass{color:#89e88e}
+#story-design-01 .toolbar{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+#story-design-01 .toolbar button{flex:1;min-width:max-content;background:#fff;color:#303436;border:1px solid #dadcdd;border-radius:999px;padding:8px 12px;font:inherit}
+#story-design-01 .toolbar button.primary{background:#191d20;color:#fff;border-color:#191d20}
+#story-design-01 .toolbar button:disabled{background:#f2f2f2;color:#757575;border-color:#ededed}
+#story-design-01 .pills button[aria-pressed=true]{background:#191d20;color:white}
+#story-design-01 .steps{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0;text-align:center;margin:10px 0;font-size:12px;color:#686d70}
+#story-design-01 .steps li{border-top:4px solid #eee;padding-top:5px}
+#story-design-01 .steps li.reached{border-color:#319985;color:#191d20}
+#story-design-01 .steps li.blocked{border-color:#b63b3b;color:#ae2727}
+#story-design-01 .check{display:flex;align-items:center;gap:10px;min-height:42px;margin:3px 0}
+#story-design-01 .check input{appearance:none;margin:0;width:22px;height:22px;flex:0 0 22px;border:1px solid #94999b;border-radius:50%;background:#fff;display:grid;place-items:center}
+#story-design-01 .check input:checked{background:#191d20;border-color:#191d20}
+#story-design-01 .check input:checked:after{content:"✓";color:white;font-weight:700;font-size:15px}
+#story-design-01 .check input:checked+span{text-decoration:line-through;color:#666b6d}
+#story-design-01 .tree{list-style:none;padding-left:0;margin:0}
+#story-design-01 .tree ul{list-style:none;padding-left:16px;margin:6px 0}
+#story-design-01 .tree li+li{margin-top:9px}
+#story-design-01 .folder{color:#a56a19}
+#story-design-01 [hidden]{display:none!important}
+@media(max-width:420px){#story-design-01 .panel{padding:12px}#story-design-01 h2{font-size:21px}#story-design-01 .tiles{font-size:13px}#story-design-01 .tiles small{font-size:12px}#story-design-01 .box{padding:8px}#story-design-01 .toolbar button{font-size:14px}}
+</style>
+<h1>작업 01. 동화책 생성 요청과 설정 모델</h1>
+<div class="panel">
+  <div class="line"><div><h3>전체 개발 진행률</h3><small data-total-label>0 / 5 작업 완료</small></div><strong class="percent" data-total-percent>0%</strong></div>
+  <div class="track" data-total-bar role="progressbar" aria-label="전체 개발 진행률" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="fill"></div></div>
+  <hr><h3>단계별 개발 진행률</h3>
+  <div class="stage"><div class="line"><span><span data-stage-icon="0" class="blue">➜</span> 1. 기반 구성</span><span class="muted" data-stage-label>0/1</span></div><div class="track" data-stage-bar aria-hidden="true"><div class="fill"></div></div><small>01 생성 요청·설정 모델</small></div><div class="stage"><div class="line"><span><span data-stage-icon="1" class="muted">●</span> 2. 동화 생성</span><span class="muted" >0/3</span></div><div class="track"  aria-hidden="true"><div class="fill"></div></div><small>02 페이지별 이야기 초안 · 03 내용 검토 · 04 페이지별 삽화</small></div><div class="stage"><div class="line"><span><span data-stage-icon="2" class="muted">●</span> 3. 책으로 조립</span><span class="muted" >0/1</span></div><div class="track"  aria-hidden="true"><div class="fill"></div></div><small>05 페이지 배열 및 미리보기</small></div>
+  <hr><p data-current><span class="blue">➜</span> 현재 작업 · 작업 01. 동화책 생성 요청과 설정 모델</p>
+  <small>전체 5개는 이번 설계에서 잡은 MVP 작업 수예요.</small>
+</div>
+
+<section><h2>1. 작업 목적</h2><p>보호자가 연령대, 주제, 주인공을 고르면 이야기 생성에 전달할 설정을 만든다. 다음 작업은 이 설정에서 대상 연령, 페이지 수, 페이지당 문장 기준을 읽어 초안을 작성한다.</p></section>
+
+<section><h2>2. 설계 물음과 판단</h2><table><thead><tr><th scope="col">설계 물음</th><th scope="col">기술적 판단</th></tr></thead><tbody><tr><td>보호자가 무엇을 고르나요?</td><td>연령대·주제·주인공을 정해진 선택지에서 고릅니다. 유아의 이름이나 사진을 받을 필요가 없습니다.</td></tr><tr><td>연령대별 분량은 어디서 정하나요?</td><td>Python의 연령대 설정표에서 페이지 수와 문장 기준을 함께 정합니다.</td></tr><tr><td>다음 작업에는 무엇을 넘기나요?</td><td>검증을 통과한 선택값과 분량 기준을 변경 불가능한 <code>StoryBrief</code> 객체로 넘깁니다.</td></tr></tbody></table></section>
+
+<section><h2>3. 기술 아키텍처</h2>
+<div class="panel frame">
+  <div class="box center"><strong>동화책 생성 요청</strong><small>연령대 · 주제 · 주인공</small></div>
+  <div class="arrow"><span aria-hidden="true">↓</span> 선택값 3개</div>
+  <div class="box control">
+    <div class="line"><strong class="blue">Python · 규칙 기반 파이프라인</strong><small>검증 및 설정 생성 제어</small></div>
+    <small>진입 함수 <code>build_story_brief()</code></small>
+    <hr>
+    <div class="box"><strong>허용 목록 검증</strong><small>세 항목을 설정표와 대조</small>
+      <div class="tiles"><div class="tile"><strong>Python 타입 검사</strong><small><code>validate_choices()</code>에서 문자열 확인</small></div><div class="tile"><strong>딕셔너리 키 검사</strong><small><code>AGE_GROUPS</code> · <code>THEMES</code> · <code>HEROES</code></small></div></div>
+    </div>
+    <div class="fork" aria-hidden="true"><span>↓</span><span>↓</span></div>
+    <div class="pair">
+      <div><small class="green center">검증 통과</small><div class="box focus"><div class="line"><strong>규칙 매핑과 모델링</strong><small class="green">현재 구현 대상</small></div><div class="tiles"><div class="tile"><strong>딕셔너리 조회</strong><small>페이지 수 · 문장 기준</small></div><span class="arrow" aria-hidden="true">→</span><div class="tile"><strong>Python <code>dataclasses</code></strong><small><code>StoryBrief</code> 객체 생성</small></div></div></div></div>
+      <div><small class="red center">검증 실패</small><div class="box center"><strong><code>ValueError</code></strong><small>오류 필드를 알리고 처리 종료</small></div></div>
+    </div>
+  </div>
+  <div class="arrow"><span aria-hidden="true">↓</span> 검증을 통과한 요청의 반환값</div>
+  <div class="box center"><strong><code>StoryBrief</code></strong><small>연령대 · 주제 · 주인공 · 페이지 수 · 문장 기준</small></div>
+</div>
+<h3 style="margin-top:12px">함수 및 모듈별 역할</h3>
+<table><thead><tr><th scope="col">구성 요소</th><th scope="col">역할</th></tr></thead><tbody><tr><td><code>validate_choices()</code></td><td>선택값을 검사하고 잘못된 항목을 예외로 알림</td></tr><tr><td><code>build_story_brief()</code></td><td>검증을 호출한 뒤 분량 기준과 선택값을 조합해 반환</td></tr><tr><td><code>StoryBrief</code></td><td>이야기 생성 단계에 전달할 다섯 필드를 보관</td></tr></tbody></table>
+</section>
+
+<section><h2>4. 사전 준비</h2><table><thead><tr><th scope="col">항목</th><th scope="col">준비 내용</th></tr></thead><tbody><tr><td>환경</td><td>Python 3.10 이상 · 표준 라이브러리 <code>dataclasses</code>, <code>unittest</code></td></tr><tr><td>연령대별 초기 기준</td><td>3~4세 · 4쪽, 쪽당 한 문장<br>5~6세 · 6쪽, 쪽당 한두 문장</td></tr><tr><td>선택지</td><td>주제 · 친구 되기 / 용기 내기<br>주인공 · 토끼 / 곰</td></tr><tr><td>선행 작업</td><td>신규 프로젝트의 첫 작업</td></tr></tbody></table></section>
+
+<section><h2>5. 작성 경로</h2><div class="panel"><small><span class="green">‹/› 신규</span>　<span class="folder">‹/› 수정</span>　‹/› 유지</small><hr><ul class="tree"><li><strong><span class="folder">▱</span> picture-book/</strong><ul><li><div class="line"><strong><span class="green">‹/›</span> <code>story_brief.py</code></strong><small class="green">신규</small></div><small>선택값 검증과 동화 설정 모델</small></li><li><div class="line"><strong><span class="green">‹/›</span> <code>test_story_brief.py</code></strong><small class="green">신규</small></div><small>유효한 두 연령대와 잘못된 선택값 검증</small></li></ul></li></ul></div></section>
+
+<section><h2>6. 구현 코드</h2><details open><summary><code>story_brief.py</code></summary><pre><code>from dataclasses import dataclass
+
+AGE_GROUPS = {
+    "3-4": (4, "한 쪽에 한 문장"),
+    "5-6": (6, "한 쪽에 한두 문장"),
+}
+THEMES = {"friendship": "친구 되기", "courage": "용기 내기"}
+HEROES = {"rabbit": "토끼", "bear": "곰"}
+
+
+@dataclass(frozen=True)
+class StoryBrief:
+    age_group: str
+    theme: str
+    hero: str
+    page_count: int
+    reading_guideline: str
+
+
+def validate_choices(age_group: str, theme: str, hero: str) -&gt; None:
+    for field, value, choices in (
+        ("age_group", age_group, AGE_GROUPS),
+        ("theme", theme, THEMES),
+        ("hero", hero, HEROES),
+    ):
+        if not isinstance(value, str) or value not in choices:
+            raise ValueError(f"{field}: 지원하지 않는 선택값입니다.")
+
+
+def build_story_brief(age_group: str, theme: str, hero: str) -&gt; StoryBrief:
+    validate_choices(age_group, theme, hero)
+    page_count, guideline = AGE_GROUPS[age_group]
+    return StoryBrief(age_group, THEMES[theme], HEROES[hero], page_count, guideline)</code></pre></details></section>
+
+<section><h2>7. 코드 핵심 설명</h2>
+<h3>연령대에 따라 동화책 분량 결정</h3>
+<div class="panel" style="margin-top:8px">
+  <small>INPUT</small><div class="tiles"><div class="tile"><strong>3~4세</strong><small>3-4</small></div><div class="tile"><strong>친구 되기</strong><small>friendship</small></div><div class="tile"><strong>토끼</strong><small>rabbit</small></div></div>
+  <div class="arrow"><span aria-hidden="true">↓</span> </div>
+  <div class="box control"><strong class="blue"><code>build_story_brief()</code></strong><div class="tiles"><div class="tile"><strong>선택값 검증</strong><small>validate_choices()</small></div><span class="arrow" aria-hidden="true">→</span><div class="tile"><strong>연령대 기준 적용</strong><small>4쪽 · 쪽당 한 문장</small></div></div></div>
+  <div class="arrow"><span aria-hidden="true">↓</span> </div>
+  <div class="box center"><small>OUTPUT</small><strong><code>StoryBrief</code></strong><small>3~4세 · 친구 되기 · 토끼 · 4쪽 · 쪽당 한 문장</small></div>
+</div>
+<h3 style="margin-top:15px">실행 시뮬레이션</h3>
+<div class="panel" style="margin-top:8px">
+  <div class="line"><span>요청 유형</span><strong data-sim-mode>정상 입력</strong></div>
+  <div class="toolbar pills" aria-label="요청 유형"><button type="button" data-mode="valid" aria-pressed="true">정상 입력</button><button type="button" data-mode="invalid" aria-pressed="false">연령대 오류</button></div>
+  <hr>
+  <div class="line"><strong>실행 상태</strong><small data-step-label>STEP 1 / 4</small></div>
+  <ol class="steps"><li class="reached">입력 대기</li><li>선택값 검증</li><li>기준 적용</li><li>설정 반환</li></ol>
+  <div class="tiles"><div class="tile"><strong><span data-sim-age>3~4세</span></strong><small>연령대</small></div><div class="tile"><strong>친구 되기</strong><small>주제</small></div><div class="tile"><strong>토끼</strong><small>주인공</small></div></div>
+  <div class="arrow"><span aria-hidden="true">↓</span> <span data-sim-arrow>실행 대기</span></div>
+  <div class="box" aria-live="polite"><div class="line"><strong data-sim-output>입력 대기</strong><small data-sim-status>IDLE</small></div><hr><p data-sim-detail>다음을 누르면 선택값을 확인합니다.</p></div>
+  <div class="toolbar"><button type="button" data-prev disabled>‹ 이전</button><button type="button" data-sim-reset>↶ 초기화</button><button type="button" class="primary" data-next>다음 ›</button></div>
+  <small style="margin-top:8px">예시 입력에 대한 단계별 시뮬레이션</small>
+</div>
+</section>
+
+<section><h2>8. 테스트</h2><h3>테스트 시나리오</h3>
+<table><thead><tr><th scope="col">테스트 항목</th><th scope="col">입력 조건</th><th scope="col">기대 결과</th></tr></thead><tbody><tr><td>3~4세 설정</td><td>친구 되기 · 토끼</td><td>4쪽 및 쪽당 한 문장</td></tr><tr><td>5~6세 설정</td><td>용기 내기 · 곰</td><td>6쪽 및 쪽당 한두 문장</td></tr><tr><td>잘못된 선택값</td><td>7~8세 / 주제 누락값(<code>None</code>) / 용</td><td>각 필드를 지목한 <code>ValueError</code></td></tr></tbody></table>
+<details><summary><code>test_story_brief.py</code></summary><pre><code>import unittest
+
+from story_brief import StoryBrief, build_story_brief
+
+
+class StoryBriefTests(unittest.TestCase):
+    def test_ages_3_to_4(self):
+        self.assertEqual(
+            build_story_brief("3-4", "friendship", "rabbit"),
+            StoryBrief("3-4", "친구 되기", "토끼", 4, "한 쪽에 한 문장"),
+        )
+
+    def test_ages_5_to_6(self):
+        self.assertEqual(
+            build_story_brief("5-6", "courage", "bear"),
+            StoryBrief("5-6", "용기 내기", "곰", 6, "한 쪽에 한두 문장"),
+        )
+
+    def test_invalid_choices(self):
+        for args, field in (
+            (("7-8", "friendship", "rabbit"), "age_group"),
+            (("3-4", None, "rabbit"), "theme"),
+            (("3-4", "friendship", "dragon"), "hero"),
+        ):
+            with self.subTest(field=field):
+                with self.assertRaisesRegex(ValueError, f"^{field}:"):
+                    build_story_brief(*args)</code></pre></details>
+<h3 style="margin-top:14px">테스트 실행 결과</h3>
+<div class="terminal"><div class="line"><small>⌘ Terminal</small><small>설계서 예제 코드 실제 실행</small></div><hr><pre><code>$ python3 -B -m unittest discover -v
+test_ages_3_to_4 ... <span class="pass">ok</span>
+test_ages_5_to_6 ... <span class="pass">ok</span>
+test_invalid_choices ... <span class="pass">ok</span></code></pre><hr><div class="line"><strong class="pass">3건 통과</strong><small>100%</small></div></div>
+</section>
+
+<section><h2>9. 이번 작업의 설계 판단</h2>
+<table><thead><tr><th scope="col">결정</th><th scope="col">판단 근거 및 한계</th></tr></thead><tbody><tr><td>선택지를 코드에 정의</td><td>초기 두 연령대와 두 주제를 빠르게 검증할 수 있습니다. 선택지 확대는 설정표에서 시작합니다.</td></tr><tr><td>분량 규칙을 연령대 설정표에 정의</td><td>같은 연령대에 같은 규칙을 전달합니다. 페이지 수와 문장 수는 MVP 가정이며 낭독 후 조정할 수 있습니다.</td></tr><tr><td>콘텐츠 검토를 작업 03에 배치</td><td>생성된 문장에 대한 연령 적합성과 위험 표현은 실제 초안을 대상으로 확인해야 합니다.</td></tr></tbody></table></section>
+
+<section><h2>10. 완료 기준</h2><div class="panel">
+  <div class="line"><div><h3>작업 01. 완료 체크리스트</h3><small data-count>0 / 5 항목 완료</small></div><strong class="percent" data-percent>0%</strong></div>
+  <div class="track" data-check-bar role="progressbar" aria-label="완료 체크리스트 진행률" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="fill"></div></div><hr>
+  <label class="check"><input type="checkbox"><span>보호자용 연령대·주제·주인공 선택지 검토</span></label><label class="check"><input type="checkbox"><span>3~4세와 5~6세의 페이지 수 및 문장 규칙 확인</span></label><label class="check"><input type="checkbox"><span>정상·예외 테스트 3건 통과</span></label><label class="check"><input type="checkbox"><span>예시 반환값의 5개 필드를 설계와 대조</span></label><label class="check"><input type="checkbox"><span>다음 작업에 넘길 StoryBrief 계약 확인</span></label>
+  <hr><p class="muted" data-remaining aria-live="polite">◌ 남은 검증 항목 5개</p>
+  <div class="toolbar"><button type="button" data-reset>↶ 초기화</button><button type="button" class="primary" data-confirm disabled>작업 완료 확인 →</button></div>
+  <small style="margin-top:8px">다섯 항목을 확인하고 완료를 누르면 상단 개발 진행률도 갱신됩니다.</small>
+</div></section>
+
+<section><h2>11. 다음 작업</h2><p><strong>작업 02. 페이지별 이야기 초안 생성</strong></p><p><code>StoryBrief</code>를 받아 페이지별 본문을 생성하고, 설정의 페이지 수와 결과 쪽 수가 맞는지 확인합니다.</p></section>
+</article>
+<script>
+(() => {
+  const root = document.getElementById('story-design-01');
+  const get = selector => root.querySelector(selector);
+  const show = (selector, value) => { get(selector).textContent = value; };
+  const boxes = [...root.querySelectorAll('.check input')];
+  const steps = [...root.querySelectorAll('.steps li')];
+  const modes = [...root.querySelectorAll('[data-mode]')];
+  let state = { mode: 'valid', step: 0, confirmed: false };
+
+  function setProgress(selector, amount) {
+    const bar = get(selector);
+    bar.setAttribute('aria-valuenow', amount);
+    bar.firstElementChild.style.width = amount + '%';
+  }
+
+  function renderChecklist() {
+    const count = boxes.filter(box => box.checked).length;
+    const pct = count * 20;
+    const complete = state.confirmed && count === 5;
+    show('[data-count]', count + ' / 5 항목 완료');
+    show('[data-percent]', pct + '%');
+    setProgress('[data-check-bar]', pct);
+    show('[data-remaining]', complete ? '✓ 작업 01 완료 확인' : '◌ 남은 검증 항목 ' + (5 - count) + '개');
+    get('[data-confirm]').disabled = count !== 5 || complete;
+    show('[data-confirm]', complete ? '완료 확인됨 ✓' : '작업 완료 확인 →');
+    show('[data-total-label]', complete ? '1 / 5 작업 완료' : '0 / 5 작업 완료');
+    show('[data-total-percent]', complete ? '20%' : '0%');
+    setProgress('[data-total-bar]', complete ? 20 : 0);
+    show('[data-stage-label]', complete ? '1/1' : '0/1');
+    get('[data-stage-bar] .fill').style.width = complete ? '100%' : '0%';
+    const icon = get('[data-stage-icon="0"]');
+    icon.textContent = complete ? '✓' : '➜';
+    icon.className = complete ? 'green' : 'blue';
+    const nextIcon = get('[data-stage-icon="1"]');
+    nextIcon.textContent = complete ? '➜' : '●';
+    nextIcon.className = complete ? 'blue' : 'muted';
+    show('[data-current]', complete ? '✓ 작업 01 완료 · 다음 작업 02. 페이지별 이야기 초안 생성' : '➜ 현재 작업 · 작업 01. 동화책 생성 요청과 설정 모델');
+  }
+
+  function renderSimulation() {
+    const invalid = state.mode === 'invalid';
+    const failed = invalid && state.step === 1;
+    const scenes = [
+      ['입력 대기', 'IDLE', '다음을 누르면 선택값을 확인합니다.'],
+      failed
+        ? ['입력 거부', 'ERROR', 'ValueError · age_group은 지원하지 않는 선택값입니다.']
+        : ['검증 통과', 'VALID', '연령대, 주제, 주인공이 모두 선택지에 있습니다.'],
+      ['연령대 기준 적용', 'MAPPED', '3~4세 기준으로 4쪽, 쪽당 한 문장을 지정합니다.'],
+      ['StoryBrief 반환', 'READY', '3~4세 · 친구 되기 · 토끼 · 4쪽 · 쪽당 한 문장']
+    ];
+    const [output, status, detail] = scenes[state.step];
+    show('[data-sim-mode]', invalid ? '연령대 오류' : '정상 입력');
+    show('[data-sim-age]', invalid ? '7~8세' : '3~4세');
+    show('[data-step-label]', 'STEP ' + (state.step + 1) + ' / 4');
+    show('[data-sim-arrow]', state.step === 0 ? '실행 대기' : failed ? '검증에서 종료' : '설정 생성 흐름');
+    show('[data-sim-output]', output);
+    show('[data-sim-status]', status);
+    show('[data-sim-detail]', detail);
+    get('[data-sim-status]').className = failed ? 'red' : state.step === 3 ? 'green' : 'muted';
+    get('[data-prev]').disabled = state.step === 0;
+    get('[data-next]').disabled = state.step === 3 || failed;
+    steps.forEach((item, index) => {
+      item.classList.toggle('reached', index <= state.step);
+      item.classList.toggle('blocked', failed && index === 1);
+      if (index === state.step) item.setAttribute('aria-current', 'step');
+      else item.removeAttribute('aria-current');
+    });
+    modes.forEach(button => button.setAttribute('aria-pressed', button.dataset.mode === state.mode));
+  }
+
+  function save() {
+    window.openai?.setWidgetState?.({
+      privateContent: { ...state, checked: boxes.map(box => box.checked) }
+    })?.catch(() => {});
+  }
+
+  function load(snapshot) {
+    const saved = snapshot?.privateContent;
+    if (!Array.isArray(saved?.checked) || saved.checked.length !== boxes.length) return;
+    state.mode = saved.mode === 'invalid' ? 'invalid' : 'valid';
+    const lastStep = state.mode === 'invalid' ? 1 : 3;
+    state.step = Number.isInteger(saved.step) ? Math.min(lastStep, Math.max(0, saved.step)) : 0;
+    state.confirmed = saved.confirmed === true;
+    boxes.forEach((box, index) => { box.checked = saved.checked[index] === true; });
+    renderChecklist();
+    renderSimulation();
+  }
+
+  boxes.forEach(box => box.addEventListener('change', () => {
+    state.confirmed = false;
+    renderChecklist();
+    save();
+  }));
+  get('[data-reset]').addEventListener('click', () => {
+    boxes.forEach(box => { box.checked = false; });
+    state.confirmed = false;
+    renderChecklist();
+    save();
+  });
+  get('[data-confirm]').addEventListener('click', () => {
+    state.confirmed = boxes.every(box => box.checked);
+    renderChecklist();
+    save();
+  });
+  modes.forEach(button => button.addEventListener('click', () => {
+    state.mode = button.dataset.mode;
+    state.step = 0;
+    renderSimulation();
+    save();
+  }));
+  get('[data-prev]').addEventListener('click', () => { state.step--; renderSimulation(); save(); });
+  get('[data-next]').addEventListener('click', () => { state.step++; renderSimulation(); save(); });
+  get('[data-sim-reset]').addEventListener('click', () => {
+    state.mode = 'valid';
+    state.step = 0;
+    renderSimulation();
+    save();
+  });
+  renderChecklist();
+  renderSimulation();
+  load(window.openai?.widgetState);
+  window.addEventListener('openai:set_globals', e => load(e.detail?.globals?.widgetState));
+})();
+</script>
