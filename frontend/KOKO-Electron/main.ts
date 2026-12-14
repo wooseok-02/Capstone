@@ -1,3 +1,4 @@
+import {selectItem,plan,snapshot} from './lib/batch';
 'use strict';
 import { app, BrowserWindow, Menu, Tray, screen, ipcMain, nativeImage, nativeTheme, safeStorage, shell, dialog } from 'electron';
 import * as fs from 'node:fs';
@@ -7,7 +8,7 @@ import { ApiClient } from './lib/api-client';
 import { AuthService } from './lib/auth-service';
 import { SecureTokenStore } from './lib/token-store';
 import { validateBaseUrl } from './lib/oauth-utils';
-import { DocumentService, scanFolder, safeFilePath, safeDownloadUrl, getFolderRows, statusFrom, sha256File, requireUuid, requireVersion, isExcluded, cleanRelative } from './lib/document-service';
+import { DocumentService, fileListFromTree, scanFolder, safeFilePath, safeDownloadUrl, getFolderRows, statusFrom, sha256File, requireUuid, requireVersion, isExcluded, cleanRelative } from './lib/document-service';
 import { AutoSyncManager } from './lib/auto-sync';
 import * as crypto from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
@@ -19,8 +20,8 @@ import type { ThemeMode } from './lib/theme-preferences';
 const DEMO_MODE = demoEnabled({ isPackaged: app.isPackaged, argv: process.argv });
 
 const APP_ICON = path.join(__dirname, 'assets', 'koko-icon.png');
-const PET_WIDTH = 270;
-const PET_HEIGHT = 260;
+const PET_WIDTH = 348;
+const PET_HEIGHT = 362;
 let petWindow = null;
 let petReactReady = false;
 let petReactWatchdog = null;
@@ -84,6 +85,46 @@ function saveAppSettings(){
 
 let hasAuthenticatedBefore = false;
 let selectedScan = null;
+const pendingSelections=new Map<string,any>()
+let lastSnapshot:any=null,inflight:any=null
+async function allStatus(){
+ if(DEMO_MODE||!auth?.user)return {folders:[],documents:[],configured:false}
+ const scope=accountScope()
+ if(inflight?.scope===scope)return inflight.task
+ const task=(async()=>{
+ await auth.fetchUser()
+ if(scope!==accountScope())throw Error('계정이 변경됐습니다.')
+ const value=await snapshot(deviceService(),lastSnapshot?.scope===scope?lastSnapshot:null)
+ if(accountScope()!==scope)throw Error('계정이 변경되었습니다.')
+  value.folders=value.folders.map(x=>({...x,created_at:typeof x.created_at==='string'?x.created_at:null}))
+ lastSnapshot={scope,...value}
+ return {...value,folderId:latestFolderId||restoreLastFolderId()}
+ })()
+ inflight={scope,task}
+ try{return await task}finally{if(inflight?.task===task)inflight=null}
+}
+async function prepareSelections(paths:string[]){
+ const scope=accountScope(),known=[]
+ if(!DEMO_MODE){
+ const service=deviceService(),device=await service.storedDeviceId()
+ if(device)for(const f of getFolderRows(await service.listFolders())){
+ const folderId=f.folder_id||f.id,info=await service.getFolder(folderId)
+ if(!Array.isArray(info.excluded_paths)||!Array.isArray(info.locations))throw Error('등록 폴더 정보를 확인할 수 없습니다.')
+ for(const loc of info.locations)if(loc.device_id===device)known.push({path:loc.local_path,folderId,locked:info.excluded_paths.map(cleanRelative)})
+ }
+ }
+ if(scope!==accountScope())throw Error('계정이 변경됐습니다.')
+ const scans=[],errors=[]
+ for(const p of paths)try{
+ const scan=selectItem(p,known),token=crypto.randomUUID()
+ pendingSelections.set(token,{scope,scan})
+ if(!scan.single)selectedScan=scan
+ scans.push({...scan,token})
+ }catch(e){errors.push(path.basename(p)+' · '+e.message)}
+ if(errors.length&&!scans.length)throw Error(errors.join(' / '))
+ if(errors.length)scans[0].warning=errors.join(' / ')
+ return scans
+}
 let latestFolderId = null;
 let isUploading = false;
 let uploadSession={running:false,progress:null,result:null,error:null,startedAt:null,finishedAt:null};
@@ -288,6 +329,7 @@ function recordSuccessfulAuthentication() {
 }
 function loadConfig() {
   apiUrl = DEFAULT_API_URL;
+  if(app.isPackaged)return;
   try {
     const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
     if (config?.apiBaseUrl) apiUrl = validateBaseUrl(config.apiBaseUrl);
@@ -310,7 +352,7 @@ function createPetWindow() {
     hasShadow: false, alwaysOnTop: true, skipTaskbar: true,
     maximizable: false, minimizable: false, fullscreenable: false, resizable: false,
     show: false, icon: APP_ICON,
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true }
+    webPreferences: { autoplayPolicy:'no-user-gesture-required', preload: path.join(__dirname, 'preload.js'), nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   secureWindow(petWindow);
   const reactPetHtml = path.join(__dirname, 'renderer', 'react-dist', 'pet-react.html');
@@ -494,6 +536,7 @@ function registerIpc() {
   ipcMain.handle('koko:get-app-mode', () => ({ demoMode: DEMO_MODE, canUseBackend: !DEMO_MODE, notificationPreview: DEMO_MODE && process.argv.includes('--koko-notification-preview') }));
   ipcMain.handle('koko:app-settings-get',(event)=>{
     if(!checkWorkspaceSender(event)&&event.sender!==petWindow?.webContents)throw new Error('허용되지 않은 요청입니다.');
+    if(process.platform==='win32'&&app.isPackaged)appSettings.startAtLogin=app.getLoginItemSettings().openAtLogin;
     return {...appSettings,version:app.getVersion(),canStartAtLogin:process.platform==='win32'&&app.isPackaged};
   });
   ipcMain.handle('koko:app-settings-set',(event,patch:Partial<KokoAppSettings>)=>{
@@ -511,6 +554,7 @@ function registerIpc() {
     const next=cleanAppSettings({...appSettings,...patch});
     if('startAtLogin' in patch){
       app.setLoginItemSettings({openAtLogin:next.startAtLogin});
+      if(app.getLoginItemSettings().openAtLogin!==next.startAtLogin)throw Error('Windows 시작 앱 설정을 확인해 주세요.');
     }
     appSettings=next;saveAppSettings();
     if(suppressPetPopups()){
@@ -539,56 +583,18 @@ function registerIpc() {
     else workspaceWindow.maximize();
     return workspaceWindow.isMaximized();
   });
-  ipcMain.handle('koko:choose-workspace-folder', async (event) => {
-    if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
-    const result = await dialog.showOpenDialog(workspaceWindow, {
-      title: DEMO_MODE ? '시연용 폴더 트리 확인 (전송 없음)' : '코코가 살펴볼 폴더를 선택하세요', properties: ['openDirectory']
-    });
-    if (result.canceled || !result.filePaths?.[0]) return null;
-    const chosen = result.filePaths[0];
-    const scan = scanFolder(chosen, { limit: 5000, maxDepth: 12 });
-    let known = [];
-    const account=String(auth?.user?.provider)+':'+String(auth?.user?.id);
-    if (!DEMO_MODE) try { known = JSON.parse(fs.readFileSync(folderRegistryPath, 'utf8')).filter(x => x.account === account && (!x.apiOrigin || x.apiOrigin === apiUrl)); } catch {}
-    const normalized = p => path.resolve(p).replace(/[\\/]+$/, '').toLocaleLowerCase();
-    if (known.some(x => normalized(x.path) !== normalized(scan.root) && (normalized(x.path).startsWith(normalized(scan.root)+path.sep) || normalized(scan.root).startsWith(normalized(x.path)+path.sep)))) {
-      throw new Error('이미 등록한 상위·하위 폴더와 중복됩니다. 다른 폴더를 선택해 주세요.');
-    }
-    selectedScan = scan;
-    latestFolderId = null;
-    let existingExclusions=[];let exclusionsWarning=null;
-    const match=known.find(x=>normalized(x.path)===normalized(scan.root));
-    if (!DEMO_MODE && match?.folderId) {
-      try {
-        await auth.fetchUser();
-        const info=await deviceService().getFolder(match.folderId);
-        if(!Array.isArray(info.excluded_paths))throw Error('서버가 제외 설정을 반환하지 않았습니다.');
-        existingExclusions=info.excluded_paths;
-        latestFolderId=match.folderId;
-      } catch(e) {if(e.status===404){exclusionsWarning=null;latestFolderId=null;}else exclusionsWarning='이전 제외 설정을 불러오지 못했습니다: '+e.message;}
-    }
-    selectedScan.confirmedServerExclusions=match?.folderId&&!exclusionsWarning&&latestFolderId?existingExclusions:null;selectedScan.exclusionsWarning=exclusionsWarning;
-    return { path: scan.root, tree: scan.tree, truncated: scan.truncated, count: scan.count, excludedPaths:existingExclusions, exclusionsWarning }; 
-  });
-  ipcMain.handle('koko:workspace-drop-folder', async (event, paths) => {
-    if(!checkWorkspaceSender(event)||!Array.isArray(paths))throw Error('허용되지 않은 요청입니다.');
-    if(paths.length!==1)throw Error('폴더는 한 번에 하나만 추가할 수 있습니다.');
-    const chosen=paths[0];if(typeof chosen!=='string'||!path.isAbsolute(chosen))throw Error('올바른 폴더 경로가 아닙니다.');
-    const info=fs.lstatSync(chosen);if(!info.isDirectory()||info.isSymbolicLink())throw Error('폴더만 추가할 수 있습니다.');
-    const scan=scanFolder(chosen,{limit:5000,maxDepth:12});
-    // Reuse the same parent/child duplicate guard as the native folder chooser.
-    const account=String(auth?.user?.provider)+':'+String(auth?.user?.id);
-    let registry=[];try{registry=JSON.parse(fs.readFileSync(folderRegistryPath,'utf8'));}catch{}
-    if(!Array.isArray(registry))registry=[];
-    const related=registry.filter(x=>x.account===account&&(!x.apiOrigin||x.apiOrigin===apiUrl));
-    const norm=p=>path.resolve(p).toLowerCase();
-    if(related.some(x=>norm(x.path)!==norm(scan.root)&&(norm(x.path).startsWith(norm(scan.root)+path.sep)||norm(scan.root).startsWith(norm(x.path)+path.sep))))throw Error('이미 등록된 상위·하위 폴더와 중복됩니다.');
-    let excludedPaths=[],exclusionsWarning=null;selectedScan=scan;latestFolderId=null;
-    const match=related.find(x=>norm(x.path)===norm(scan.root));
-    if(match?.folderId&&!DEMO_MODE){try{const info=await deviceService().getFolder(match.folderId);if(!Array.isArray(info.excluded_paths))throw Error('제외 경로 응답 누락');excludedPaths=info.excluded_paths;latestFolderId=match.folderId;}catch(e){if(e.status!==404)exclusionsWarning='이전 제외 설정을 불러오지 못했습니다: '+e.message;}}
-    selectedScan.confirmedServerExclusions=match?.folderId&&!exclusionsWarning&&latestFolderId?excludedPaths:null;selectedScan.exclusionsWarning=exclusionsWarning;
-    return {path:scan.root,tree:scan.tree,truncated:scan.truncated,count:scan.count,excludedPaths,exclusionsWarning};
-  });
+  ipcMain.handle('koko:release-selection',(event,token)=>{
+ if(checkWorkspaceSender(event))pendingSelections.delete(token)
+ })
+  ipcMain.handle('koko:choose-workspace-folder',async(event,files=false)=>{
+ if(!checkWorkspaceSender(event)||isUploading)throw Error('선택할 수 없습니다.')
+ const result=await dialog.showOpenDialog(workspaceWindow,{title:files?'파일 선택':'폴더 선택',properties:files?['openFile','multiSelections']:['openDirectory','multiSelections']})
+ return result.canceled?null:prepareSelections(result.filePaths)
+ })
+ ipcMain.handle('koko:workspace-drop-folder',async(event,paths)=>{
+ if(!checkWorkspaceSender(event)||isUploading||!Array.isArray(paths)||!paths.every(p=>typeof p==='string'&&path.isAbsolute(p)))throw Error('경로를 확인하세요.')
+ return prepareSelections(paths)
+ })
   ipcMain.handle('koko:workspace-connection', async (event) => {
     if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
     await bootPromise;
@@ -596,19 +602,7 @@ function registerIpc() {
   });
   ipcMain.handle('koko:workspace-overview', async (event) => {
     if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
-    if (DEMO_MODE) return {demoMode:true,folders:[],documents:[],hasActualData:false};
-    if (!auth?.user || !apiUrl) return {connected:false,folders:[],documents:[]};
-    await auth.fetchUser();
-    const service=deviceService();
-    const folderResponse=await service.listFolders();
-    const folders=getFolderRows(folderResponse);
-    const folderId=latestFolderId || restoreLastFolderId();
-    let documents=[], documentError=null;
-    if (folderId) {
-      try { documents=await service.listDocuments(folderId); }
-      catch (err) { documentError=String(err.message||err).slice(0,150); }
-    }
-    return {connected:true,folders:folders.map(x=>({id:x.folder_id||x.id||'',name:x.folder_name||x.name||'연결한 폴더',status:x.status||'',created_at:typeof x.created_at==='string'?x.created_at:null})), folderId:folderId||null,documents,documentError,hasActualData:true};
+    return allStatus()
   });
   ipcMain.handle('koko:workspace-open-local', async (event, relative) => {
     if (!checkWorkspaceSender(event) || DEMO_MODE || !auth?.user) throw new Error('로그인이 필요합니다.');
@@ -729,70 +723,85 @@ function registerIpc() {
     if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
     if (DEMO_MODE) throw new Error('개발용 시연 모드에서는 실제 업로드를 수행하지 않습니다.');
     if (isUploading) throw new Error('이미 업로드가 진행 중입니다.');
-    if (!selectedScan || !payload || payload.path !== selectedScan.root) throw new Error('폴더 선택을 다시 확인해 주세요.');
-    if(selectedScan.exclusionsWarning)throw Error('기존 폴더의 제외 설정을 불러오지 못했습니다. 다시 선택해 주세요.');
-    if (selectedScan.truncated) throw new Error('파일이 너무 많거나 깊어 전체 목록을 확인할 수 없습니다. 더 작은 폴더를 선택해 주세요.');
-    if (!auth?.user || !apiUrl) throw new Error('실제 업로드는 백엔드 서버 설정과 소셜 로그인이 필요합니다.');
-    const confirm = await dialog.showMessageBox(workspaceWindow, {
-      type:'warning', buttons:['취소','이번에만 업로드','업로드 + 수정·삭제 자동 동기화'], defaultId:0, cancelId:0,
-      title:'원본 문서 클라우드 업로드 동의',
-      message:'선택한 파일을 클라우드 저장소(R2)에 업로드합니다.',
-      detail:'자동 동기화 동의를 선택하면 파일 추가·수정 및 실제 삭제를 감지해 클라우드에도 반영합니다. 영구 삭제는 다른 기기에도 영향을 줍니다. 외장 디스크 분리·접근 오류는 삭제로 보지 않습니다. 동기화는 설정에서 중지할 수 있습니다.'
-    });
-    if (confirm.response === 0) return {cancelled:true};
-    const autoSyncOptIn = confirm.response === 2;
-    // Pause an existing watcher for the same folder during the foreground batch.
-    // It is resumed below only if the user still opted into background uploads.
-    const pausedSyncIds=autoSync?[...autoSync.records.values()].filter(r=>path.resolve(r.root)===path.resolve(selectedScan.root)).map(r=>r.folderId):[];
-    for(const id of pausedSyncIds)autoSync.stopOne(id);
-    isUploading=true;
-    activeUploadScope=accountScope();
-    uploadSession={running:true,progress:{stage:'device',sent:0,selected:selectedScan.count},result:null,error:null,startedAt:Date.now(),finishedAt:null};
-    publishUploadProgress(uploadSession.progress);
-    // Polling runs from login until logout, independent of this upload.
-    try {
-      await auth.fetchUser(); // refresh access token when necessary
-      const service=deviceService(publishUploadProgress);
-      const deviceName=typeof payload.deviceName==='string'?payload.deviceName.trim():'';
-      if(!deviceName || deviceName.length>64)throw Error('PC 이름을 1~64자로 입력해 주세요.');
-      const result: any = await service.run({root:selectedScan.root, tree:selectedScan.tree,exclusions:Array.isArray(payload.exclusions)?payload.exclusions:[],deviceName,confirmedServerExclusions:selectedScan.confirmedServerExclusions??null});
-      latestFolderId=result.folderId;
-      await storeFailureList(result.uploadErrors||[]);
+    if(!auth?.user||!apiUrl)throw Error('로그인이 필요합니다.')
+ const scope=accountScope(),deviceName=String(payload.deviceName||'').trim()
+ if(!deviceName||deviceName.length>64)throw Error('PC 이름을 확인하세요.')
+ const jobs=plan(payload.items.map(item=>{
+ const entry=pendingSelections.get(item.token)
+ if(entry?.scope!==scope)throw Error('다시 선택해 주세요.')
+ return {scan:entry.scan,exclusions:item.exclusions}
+ }))
+ if(!jobs.length)throw Error('선택한 파일이 없습니다.')
+ isUploading=true
+ try{
+ for(const job of jobs){
+ const confirm=await dialog.showMessageBox(workspaceWindow,{type:'warning',title:'클라우드 업로드 동의',message:job.root+' · '+job.files.length+'개',detail:job.single?'선택한 파일만 한 번 전송합니다. 기존 동기화 설정은 유지됩니다.':'자동 동기화는 이후 추가·수정 및 실제 삭제를 클라우드에 반영합니다. 이번에만 업로드하면 기존 동기화 설정은 유지됩니다.',buttons:job.single?['취소','이번에만 업로드']:['취소','이번에만 업로드','업로드 + 수정·삭제 자동 동기화'],defaultId:0,cancelId:0})
+ if(!confirm.response)return {cancelled:true}
+ job.autoSyncOptIn=!job.single&&confirm.response===2
+ }
+ if(scope!==accountScope())throw Error('다시 로그인해 주세요.')
+ activeUploadScope=scope
+ const selected=jobs.reduce((n,j)=>n+j.files.length,0)
+ const batch:any={selected,sent:0,successful:[],uploadErrors:[],excluded:[]}
+ uploadSession={running:true,progress:null,result:batch,error:null,startedAt:Date.now(),finishedAt:null}
+ const warnings=[]
+ for(const [i,job] of jobs.entries()){
+ if(scope!==accountScope())throw Error('계정이 변경됐습니다.')
+ const pausedSyncIds=autoSync?[...autoSync.records.values()].filter(r=>path.resolve(r.root)===path.resolve(job.root)).map(r=>r.folderId):[]
+ const progress=p=>publishUploadProgress({...p,folder:job.root,index:i+1,groups:jobs.length,localSent:p.sent,localTotal:job.files.length,selected,sent:batch.sent+(p.sent||0),failed:batch.uploadErrors.length+(p.failed||0)})
+ try{
+ for(const id of pausedSyncIds)autoSync.stopOne(id)
+ progress({stage:'device',sent:0})
+ await auth.fetchUser()
+ const service=deviceService(progress)
+ const result:any=await service.run({root:job.root,tree:job.tree,exclusions:job.exclusions,deviceName,existingId:job.folderId,single:job.single,confirmedServerExclusions:job.excludedPaths})
+ if(scope!==accountScope())throw Error('계정이 변경됐습니다.')
+ latestFolderId=result.folderId
+ batch.folderId=result.folderId
+ const tag=row=>({...row,folder_id:result.folderId})
+ batch.successful.push(...result.successful.map(tag))
+ batch.uploadErrors.push(...result.uploadErrors.map(tag))
+ for(const relative_path of fileListFromTree(job.tree,[]))if(isExcluded(relative_path,job.exclusions))batch.excluded.push(tag({relative_path,status:'excluded'}))
+ const prior=(await loadFailureList(result.folderId)).failures.filter(f=>!job.files.includes(f.relative_path))
+ await storeFailureList([...prior,...result.uploadErrors],result.folderId).catch(e=>warnings.push(e.message))
       knownLastFolderId=result.folderId;
       try { fs.writeFileSync(lastFolderFilename(),JSON.stringify({folderId:result.folderId}),{mode:0o600}); } catch { result.lastFolderWarning='마지막 폴더 정보를 저장하지 못했습니다.'; }
       let registry=[];try{registry=JSON.parse(fs.readFileSync(folderRegistryPath,'utf8'));if(!Array.isArray(registry))registry=[];}catch{}
       const account=String(auth.user.provider)+':'+String(auth.user.id);
-      if(!registry.some(x=>x.account===account&&x.path===selectedScan.root&&x.apiOrigin===apiUrl))registry.push({account,path:selectedScan.root,apiOrigin:apiUrl,folderId:result.folderId});
-      else registry=registry.map(x=>x.account===account&&x.path===selectedScan.root&&x.apiOrigin===apiUrl?{...x,folderId:result.folderId}:x);
+      if(!registry.some(x=>x.account===account&&x.path===job.root&&x.apiOrigin===apiUrl))registry.push({account,path:job.root,apiOrigin:apiUrl,folderId:result.folderId});
+      else registry=registry.map(x=>x.account===account&&x.path===job.root&&x.apiOrigin===apiUrl?{...x,folderId:result.folderId}:x);
       try { fs.writeFileSync(folderRegistryPath,JSON.stringify(registry),{mode:0o600}); } catch { result.registryWarning='폴더 목록을 로컬에 저장하지 못했습니다.'; }
-      if (autoSyncOptIn) {
+      if (job.autoSyncOptIn) {
         try {
           const manager=await ensureAutoSync();
           if (!manager)throw Error('동기화 관리자를 시작할 수 없습니다.');
-          await manager.enable({root:selectedScan.root,folderId:result.folderId,deviceId:result.deviceId,
-            deviceName,exclusions:Array.isArray(payload.exclusions)?payload.exclusions:[],
+          await manager.enable({root:job.root,folderId:result.folderId,deviceId:result.deviceId,
+            deviceName,exclusions:job.exclusions,
             successful:result.successful||[],failed:result.uploadErrors||[],deleteConsent:true});
           result.autoSyncEnabled=true;
         } catch(error) {result.autoSyncWarning='파일은 전송됐지만 자동 동기화 설정 저장에 실패했습니다: '+String(error.message||error).slice(0,170);}
-      } else {
-        // Explicit one-time upload also disables any previously opted-in sync on this folder.
-        const manager=await ensureAutoSync();
-        if(manager?.records.has(result.folderId))await manager.disable(result.folderId);
-        result.autoSyncEnabled=false;
+
       }
-      uploadSession.running=false;uploadSession.result=result;uploadSession.finishedAt=Date.now();
-      publishUploadProgress({stage:'analysis',selected:result.selected,sent:result.sent,failed:result.uploadErrors?.length||0});
-      return result;
-    }catch(e){uploadSession.running=false;uploadSession.error=String(e?.message||e).slice(0,220);uploadSession.finishedAt=Date.now();throw e;}
-    finally{
-      isUploading=false;
-      for(const id of pausedSyncIds)if(autoSync?.records.has(id))autoSync.startOne(id);
-    }
-  });
+      for(const warning of [result.autoSyncWarning,result.registryWarning,result.lastFolderWarning])if(warning)warnings.push(warning)
+ }catch(e){
+ if(scope!==accountScope())throw e
+ warnings.push(job.root+' · '+e.message)
+ for(const relative_path of job.files)batch.uploadErrors.push({relative_path,folder_id:job.folderId||'local:'+job.root,status:'upload_failed',error:e.message,retryable:false})
+ }finally{
+ batch.sent+=job.files.length
+ for(const id of pausedSyncIds)if(autoSync?.records.has(id))autoSync.startOne(id)
+ }
+ }
+ pendingSelections.clear()
+ uploadSession.error=warnings.join(' / ')||null
+ publishUploadProgress({stage:'analysis',selected,sent:batch.sent,failed:batch.uploadErrors.length})
+ return batch
+ }finally{isUploading=false;uploadSession.running=false;uploadSession.finishedAt=Date.now()}
+ });
   ipcMain.handle('koko:workspace-upload-state',async event=>{
     if(!checkWorkspaceSender(event))throw Error('허용되지 않은 요청입니다.');
     const saved=DEMO_MODE?{folderId:null,failures:[]}:await loadFailureList();
-    return {...uploadSession,uploadErrors:saved.failures,failedFolderId:saved.folderId};
+    return {...uploadSession,uploadErrors:saved.failures.map(r=>({...r,folder_id:saved.folderId})),failedFolderId:saved.folderId};
   });
   ipcMain.handle('koko:workspace-retry-all',async(event,folderId)=>{
     if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('로그인이 필요합니다.');
@@ -865,15 +874,10 @@ function registerIpc() {
     await storeFailureList(failures.filter(x=>x!==target),folderId);
     return {result};
   });
-  ipcMain.handle('koko:workspace-status', async (event) => {
-    if (!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
-    if (DEMO_MODE) return { documents: [], configured: false, demoMode: true };
-    if (!(latestFolderId || restoreLastFolderId()) || !auth?.user || !apiUrl) return {documents:[],configured:false};
-    await auth.fetchUser();
-    const service=deviceService();
-    const documents=await service.listDocuments(latestFolderId || restoreLastFolderId());
-    return {documents,configured:true,folderId:latestFolderId || restoreLastFolderId()};
-  });
+  ipcMain.handle('koko:workspace-status',async event=>{
+ if(!checkWorkspaceSender(event))throw Error('허용되지 않은 요청입니다.')
+ return allStatus()
+ })
   ipcMain.handle('koko:workspace-sync-status', async event => {
     if (!checkWorkspaceSender(event)) throw Error('허용되지 않은 요청입니다.');
     if(DEMO_MODE)return {demoMode:true,folders:[]};
@@ -942,6 +946,7 @@ function registerIpc() {
   ipcMain.handle('koko:close-auth', (event) => { if (checkSender(event)) authWindow?.close(); return true; });
   ipcMain.handle('koko:minimize-auth', (event) => { if (checkSender(event)) authWindow?.minimize(); return true; });
   ipcMain.handle('koko:set-api-base', async (event, input) => {
+    if(app.isPackaged)throw Error('배포 버전에서는 변경할 수 없습니다.');
     if (DEMO_MODE) throw new Error('시연 모드에서 서버 설정을 변경할 수 없습니다.');
     if (!checkSender(event)) throw new Error('허용되지 않은 요청입니다.');
     const next = validateBaseUrl(input);
@@ -973,7 +978,7 @@ function registerIpc() {
   ipcMain.handle('koko:logout', async (event) => {
     if (!checkSender(event)&&!checkWorkspaceSender(event)) throw new Error('허용되지 않은 요청입니다.');
     interactiveLoginPending = false;
-    stopAutoSync();stopNoticeWatch();uploadSession={running:false,progress:null,result:null,error:null,startedAt:null,finishedAt:null};recentlyDownloaded.clear();knownLastFolderId=null;latestFolderId=null;selectedScan=null;
+    stopAutoSync();stopNoticeWatch();uploadSession={running:false,progress:null,result:null,error:null,startedAt:null,finishedAt:null};recentlyDownloaded.clear();knownLastFolderId=null;latestFolderId=null;selectedScan=null;pendingSelections.clear();lastSnapshot=null;
     return auth.logout();
   });
   ipcMain.handle('koko:refresh-profile', async (event) => {
@@ -1014,6 +1019,7 @@ else {
     configFile = path.join(userData, 'koko-api-config.json');
     appSettingsFile = path.join(userData, 'koko-ui-settings.json');
     loadAppSettings();
+    if(process.platform==='win32'&&app.isPackaged)appSettings.startAtLogin=app.getLoginItemSettings().openAtLogin;
     historyFile = path.join(userData, 'koko-onboarding-ui.json');
     folderRegistryPath = path.join(userData, 'koko-folders.json');
     try { hasAuthenticatedBefore = JSON.parse(fs.readFileSync(historyFile, 'utf8')).hasAuthenticatedBefore === true; }

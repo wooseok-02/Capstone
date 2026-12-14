@@ -1,9 +1,9 @@
 {
   "name": "koko-desktop-pet",
   "productName": "코코 KOKO",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "private": true,
-  "description": "KOKO consolidated v0.7.3: Electron, React 18, TypeScript, cloud document workflows and UI enhancements",
+  "description": "KOKO consolidated v0.7.4: Electron, React 18, TypeScript, cloud document workflows and UI enhancements",
   "main": "main.js",
   "scripts": {
     "build:electron": "tsc -p tsconfig.electron.json && node scripts/install-electron-runtime.cjs",
@@ -50,6 +50,7 @@
       "icon": "assets/koko-icon.ico"
     },
     "nsis": {
+      "artifactName": "KOKO-Setup-${version}-${arch}.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,

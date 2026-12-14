@@ -9,6 +9,13 @@ type Drag = { x: number; y: number; moved: boolean };
 export default function Pet() {
   const [tip, setTip] = useState('저를 눌러주세요!');
   const [tipVisible, setTipVisible] = useState(false);
+  const [focus,setFocus]=useState(false)
+  useEffect(()=>{
+    const apply=(prefs:{focusEnabled:boolean})=>{setFocus(!!prefs.focusEnabled);if(prefs.focusEnabled){setNotice(null);setTipVisible(false)}}
+    const off=window.koko.onAppSettingsChanged(apply)
+    void window.koko.getAppSettings().then(apply).catch(()=>{})
+    return ()=>off?.()
+  },[])
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dragging, setDragging] = useState(false);
   const [imageAttempt, setImageAttempt] = useState(0);
@@ -34,7 +41,7 @@ export default function Pet() {
       setNotice(item);
       // A short local tone, only when the user explicitly enables sound.
       void window.koko?.getAppSettings().then(prefs=>{
-        if(!prefs.soundEnabled||prefs.soundVolume<=0)return;
+        if(prefs.focusEnabled||!prefs.soundEnabled||prefs.soundVolume<=0)return;
         const context=new AudioContext();const osc=context.createOscillator();const gain=context.createGain();
         osc.type='sine';osc.frequency.setValueAtTime(680,context.currentTime);
         osc.frequency.exponentialRampToValueAtTime(920,context.currentTime+0.12);
@@ -122,8 +129,8 @@ export default function Pet() {
   };
   return (
     <main id="pet-surface" aria-label="코코 데스크톱 펫">
-      <div id="pet-tip" className={`tip${tipVisible ? ' visible' : ''}`} role="status" aria-live="polite">{tip}</div>
-      {notice && <div id="pet-notification" className="pet-notification" role="status" aria-live="polite">
+      <div id="pet-tip" className={`tip${tipVisible&&!focus ? ' visible' : ''}`} role="status" aria-live="polite">{tip}</div>
+      {notice && !focus && <div id="pet-notification" className="pet-notification" role="status" aria-live="polite">
         <button id="pet-notice-close" className="pet-notice-close" aria-label="말풍선 닫기" title="닫기" onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {event.stopPropagation();if(notice)window.koko?.petNotificationDismiss(notice.id);setNotice(null);}}>×</button>
         <button id="pet-notice-open" className="pet-notice-open" type="button" onClick={(event: ReactMouseEvent<HTMLButtonElement>) => {event.stopPropagation();void openNotice();}}>
           <strong id="pet-notice-title">{notice.title || '관련 기록을 발견했어요'}</strong>

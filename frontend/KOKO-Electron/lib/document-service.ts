@@ -239,11 +239,11 @@ class DocumentService {
     }
     return all;
   }
-  async run({root,tree,exclusions,deviceName,confirmedServerExclusions=null}){
+  async run({root,tree,exclusions,deviceName,existingId=null,single=false,confirmedServerExclusions=null}){
     const clean=[...new Set(exclusions.map(cleanRelative))];const selected=fileListFromTree(tree,clean);
     const errors=[];const successful=[];let sent=0;let uploaded=0;this.onProgress({stage:'device',sent,selected:selected.length,failed:0});
     const deviceId=await this.ensureDevice(deviceName);
-    const folder=await this.registerFolder(root,deviceId);let folderId=folder.folder_id;
+    const folder=existingId?{folder_id:existingId,duplicate:true}:await this.registerFolder(root,deviceId);let folderId=folder.folder_id;
     if(!folderId)throw Error('folder_id가 없습니다.');
     if(folder.duplicate){
       // Never overwrite unknown exclusions after 409. Only a verified prior state can be replaced.
@@ -257,7 +257,8 @@ class DocumentService {
         if(JSON.stringify(actual)!==JSON.stringify(confirmed))throw Error('서버 제외 설정이 변경되었습니다. 폴더를 다시 선택해 확인해 주세요.');
       }
     }
-    await this.setExclusions(folderId,clean);
+    if(folder.duplicate && confirmedServerExclusions?.some(p=>selected.some(rel=>isExcluded(rel,[p]))))throw Error('서버 제외 경로입니다.');
+    if(!folder.duplicate&&!single)await this.setExclusions(folderId,clean);
     for(const relative of selected){
       this.onProgress({stage:'uploading',relative,sent,selected:selected.length,failed:errors.length});
       try{const result=await this.uploadOne({root,relative,folderId,deviceId});if(!result.skipped)uploaded++;successful.push({relative_path:relative,document_id:result.document_id,version:result.version,status:result.status,signature:result.signature});}

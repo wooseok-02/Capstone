@@ -38,7 +38,7 @@ function capture(root, exclusions, scanImpl=scanFolder) {
   const inspect=(node,parents=[],isRoot=false)=>{
     const parts=isRoot?[]:[...parents,node.name];
     const rel=parts.join('/').normalize('NFC');
-    if(rel && exclusions.some(x=>rel===x||rel.startsWith(x+'/')))return;
+    if(rel && exclusions.some(x=>rel===x||rel.startsWith(x+'/'))){blocked.add(rel);return;}
     if(node.error){blocked.add(rel);return;}
     if(node.kind==='file'){
       try {const file=safeFilePath(scan.root,rel);files.set(rel,fileSignature(file.stat));}

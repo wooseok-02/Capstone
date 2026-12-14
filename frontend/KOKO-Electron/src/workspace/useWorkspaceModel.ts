@@ -1,6 +1,6 @@
 import {createContext,useContext,useEffect,useMemo,useRef,useState,useCallback} from 'react';
 import {useKokoTheme} from '../useKokoTheme';
-import {DEMO_DOCUMENTS,DEMO_NOTICES,counts,isExcluded,nodePaths,rowVersion,statStatus,stringifyError} from './model';
+import {mergeResults,overlaps,recommendations,DEMO_DOCUMENTS,DEMO_NOTICES,counts,isExcluded,nodePaths,rowVersion,statStatus,stringifyError} from './model';
 import type {Page,TreeNode,ScanResponse,DocumentRow,UploadSession,Overview,Notice,NoticeDetail,SearchHit,SyncFolder,LocalAvailability} from './model';
 import {NOTICE_PAGE_SIZE,noticeTotalPages} from '../../lib/notification-pagination.ts';
 
@@ -11,10 +11,11 @@ export function useWorkspaceModel(){
   const [page,setPage]=useState<Page>('home');
   const [demo,setDemo]=useState(false);
   const [initializing,setInitializing]=useState(true);
-  const [scan,setScan]=useState<ScanResponse|null>(null);
-  const [scanning,setScanning]=useState(false);
-  const [exclusions,setExclusions]=useState<Set<string>>(()=>new Set());
-  const [expanded,setExpanded]=useState<Set<string>>(()=>new Set(['']));
+  const [scans,setScans]=useState<ScanResponse[]>([])
+  const scan=scans[0]
+  const [scanning,setScanning]=useState(false)
+  const [exclusions,setExclusions]=useState<Record<string,Set<string>>>({})
+  const [expanded,setExpanded]=useState<Set<string>>(new Set())
   const [onlyExcluded,setOnlyExcluded]=useState(false);
   const [deviceName,setDeviceName]=useState('내 Windows PC');
   const [overview,setOverview]=useState<Overview|null>(null);
@@ -61,7 +62,7 @@ export function useWorkspaceModel(){
   },[api]);
   const {theme,toggleTheme}=useKokoTheme();
   const noticeEpoch=useRef(0),detailEpoch=useRef(0),searchEpoch=useRef(0),uploadEpoch=useRef(0),alive=useRef(true);
-  const forcedNotice=useRef(false),pollStarted=useRef<number|null>(null);
+  const forcedNotice=useRef(false);
   const demoReadIds=useRef(new Set<string>());
 
   const inform=useCallback((message:string)=>setToast(message),[]);
@@ -74,14 +75,17 @@ export function useWorkspaceModel(){
 
   const refreshOverview=useCallback(async()=>{
     if(demo)return;
-    try{const value=await api.workspaceOverview();if(!alive.current)return;setOverview(value);setOverviewError(value.documentError||null);if(Array.isArray(value.documents))setDocuments(value.documents);}
+    try{const value=await api.workspaceOverview();if(!alive.current)return;setOverview(value);setOverviewError(value.documentError||null);}
     catch(e){if(alive.current)setOverviewError(stringifyError(e));}
   },[api,demo]);
+  const statusSeq=useRef(0)
   const refreshStatus=useCallback(async()=>{
-    if(demo)return;
-    try{const result=await api.workspaceStatus();if(!alive.current)return;setDocuments(result.documents||[]);setStatusError(null);}
-    catch(e){if(alive.current)setStatusError(stringifyError(e));}
-  },[api,demo]);
+    if(demo)return
+    const seq=++statusSeq.current
+    try{const result=await api.workspaceStatus();if(!alive.current||seq!==statusSeq.current)return
+      setOverview(result);setOverviewError(result.documentError||null);setDocuments(result.documents||[]);setStatusError(result.documentError||null)}
+    catch(e){if(alive.current&&seq===statusSeq.current)setStatusError(stringifyError(e))}
+  },[api,demo])
   const refreshUpload=useCallback(async()=>{
     const result=await api.uploadSession();if(alive.current)setSession(result);return result;
   },[api]);
@@ -156,50 +160,58 @@ export function useWorkspaceModel(){
     });
   },[api,demo,inform,loadNotices,noticeFilter,noticeOffset,notices,run]);
 
-  const chooseFolder=useCallback(async()=>{
-    setScanning(true);
-    try{const result=await api.chooseWorkspaceFolder();if(!result)return;
-      setScan(result);setExclusions(new Set(result.excludedPaths||[]));setExpanded(new Set(['']));setOnlyExcluded(false);setPage('folders');
-      if(result.exclusionsWarning)inform(result.exclusionsWarning);
-    }catch(e){inform('폴더 선택 실패: '+stringifyError(e));}finally{setScanning(false);}
-  },[api,inform]);
-  const dropFolder=useCallback(async(files:File[])=>{
-    setScanning(true);
-    try{const paths=api.resolveDroppedFolderPaths(files);const result=await api.dropWorkspaceFolder(paths);
-      setScan(result);setExclusions(new Set(result.excludedPaths||[]));setExpanded(new Set(['']));setOnlyExcluded(false);
-    }catch(e){inform('폴더 드롭 실패: '+stringifyError(e));}finally{setScanning(false);}
-  },[api,inform]);
-  const toggleExcluded=useCallback((relative:string)=>setExclusions(previous=>{
-    const next=new Set(previous);const parents=relative.split('/');parents.pop();
-    while(parents.length){const parent=parents.join('/');if(next.has(parent)){next.delete(parent);break;}parents.pop();}
-    if(next.has(relative))next.delete(relative);else next.add(relative);
-    return next;
-  }),[]);
-  const toggleExpanded=useCallback((relative:string)=>setExpanded(prev=>{const next=new Set(prev);if(next.has(relative))next.delete(relative);else next.add(relative);return next;}),[]);
-  const resetExclusions=useCallback(()=>setExclusions(new Set()),[]);
-  const treeRows=useMemo(()=>scan?nodePaths(scan.tree):[],[scan]);
-  const filePaths=useMemo(()=>treeRows.filter(row=>row.node.kind==='file'),[treeRows]);
-  const excludedCount=useMemo(()=>filePaths.filter(row=>isExcluded(row.relative,exclusions)).length,[filePaths,exclusions]);
-
-  const beginUpload=useCallback(async()=>{
-    if(!scan)return inform('먼저 폴더를 선택해 주세요.');
-    if(scan.truncated||scan.exclusionsWarning)return inform(scan.exclusionsWarning||'파일 탐색 제한에 도달했어요. 더 작은 폴더를 선택해 주세요.');
-    if(demo)return inform('개발용 데모에서는 실제 파일을 전송하지 않습니다. npm start로 로그인해 주세요.');
-    const seq=++uploadEpoch.current;setBusy('파일 업로드');setPage('progress');setSession({running:true,progress:{stage:'device',sent:0,selected:filePaths.length-excludedCount},result:null,error:null});
-    try{const result=await api.workspaceUpload({path:scan.path,exclusions:[...exclusions],deviceName:deviceName.trim()||'내 Windows PC'});
-      if(seq!==uploadEpoch.current)return;
-      if('cancelled'in result&&result.cancelled){await refreshUpload();setPage('folders');return;}
-      await refreshUpload();await refreshStatus();await refreshOverview();setPage('result');
-    }catch(e){inform('업로드 실패: '+stringifyError(e));await refreshUpload();setPage('result');}
-    finally{setBusy(null);}
-  },[api,scan,exclusions,deviceName,demo,filePaths.length,excludedCount,inform,refreshUpload,refreshStatus,refreshOverview]);
-  const retryAll=useCallback(async()=>{
-    const folderId=session.result?.folderId||session.failedFolderId||overview?.folderId;
-    if(!folderId)return inform('재시도할 폴더 정보가 없습니다.');
-    await run('실패 파일 전체 재시도',async()=>{const result=await api.retryAllFailed(folderId);inform('서버 재처리 '+(result.reprocessing?.length||0)+'건 · 재전송 '+(result.completed?.length||0)+'건');await refreshUpload();await refreshStatus();});
-  },[api,session,overview,inform,refreshUpload,refreshStatus,run]);
+  const append=async(request:()=>Promise<ScanResponse[]|null>)=>{
+ if(scanning||session.running)return
+ setScanning(true)
+ try{
+ const result=await request()
+ if(!result?.length)return
+ const next=[...scans],warnings:string[]=[]
+ for(const item of result){
+ if(item.warning)warnings.push(item.warning)
+ if(next.some(a=>overlaps(a,item))){void api.releaseSelection(item.token);warnings.push('이미 선택했거나 상하위 경로가 겹쳐요 · '+item.path);continue}
+ next.push(item)
+ }
+ setScans(next);setOnlyExcluded(false);setPage('folders')
+ if(warnings.length)inform(warnings.join(' / '))
+ }catch(e){inform(stringifyError(e))}finally{setScanning(false)}
+ }
+ const chooseFolder=(files=false)=>append(()=>api.chooseWorkspaceFolder(files))
+ const dropFolder=(files:File[])=>append(()=>api.dropWorkspaceFolder(api.resolveDroppedFolderPaths(files)))
+ const remove=(token:string)=>{void api.releaseSelection(token);setScans(prev=>prev.filter(x=>x.token!==token))}
+ const locked=(s:ScanResponse)=>new Set(s.excludedPaths||[])
+ const excluded=(s:ScanResponse)=>new Set([...locked(s),...(exclusions[s.token]||[])])
+ const toggleExcluded=(s:ScanResponse,relative:string)=>setExclusions(prev=>{
+ const next=new Set(prev[s.token])
+ if(next.has(relative))next.delete(relative);else next.add(relative)
+ return {...prev,[s.token]:next}
+ })
+ const toggleExpanded=(k:string)=>setExpanded(prev=>{const n=new Set(prev);if(n.has(k))n.delete(k);else n.add(k);return n})
+ const resetExclusions=()=>setExclusions({})
+ const treeRows=useMemo(()=>scans.flatMap(item=>nodePaths(item.tree).map(row=>({...row,item}))),[scans])
+ const filePaths=treeRows.filter(r=>r.node.kind==='file')
+ const excludedCount=filePaths.filter(r=>isExcluded(r.relative,excluded(r.item))).length
+ const beginUpload=async()=>{
+ if(!scan||demo||session.running||scanning)return
+ const seq=++uploadEpoch.current
+ setBusy('파일 업로드');setPage('progress')
+ try{
+ const result=await api.workspaceUpload({items:scans.map(s=>({token:s.token,exclusions:[...excluded(s)]})),deviceName:deviceName.trim()||'내 Windows PC'})
+ if(seq!==uploadEpoch.current)return
+ if('cancelled' in result&&result.cancelled){setPage('folders');return}
+ setScans([]);resetExclusions();setExpanded(new Set());setOnlyExcluded(false)
+ setPage(p=>p==='progress'||p==='folders'?'result':p)
+ await refreshUpload();await refreshStatus();await refreshSync()
+ }catch(e){inform(stringifyError(e));await refreshUpload();setPage('folders')}
+ finally{setBusy(null)}
+ }
+  const retryAll=async()=>run('실패 파일 전체 재시도',async()=>{
+ const ids=new Set(derivedRows.filter(r=>r.retryable!==false&&['upload_failed','processing_failed'].includes(statStatus(r))).map(r=>r.folder_id))
+ for(const id of ids)if(id)await api.retryAllFailed(id)
+ await refreshUpload();await refreshStatus()
+ })
   const retryOne=useCallback(async(row:DocumentRow)=>{
-    const folderId=session.result?.folderId||session.failedFolderId||overview?.folderId;
+    const folderId=row.folder_id||session.result?.folderId||session.failedFolderId||overview?.folderId;
     if(!folderId)return inform('폴더 정보가 없습니다.');
     await run('파일 재시도',async()=>{
       if(row.document_id)await api.retryDocument({folderId,documentId:row.document_id});
@@ -214,8 +226,8 @@ export function useWorkspaceModel(){
     if(!term){setSearchLoading(false);return;}
     setSearchLoading(true);
     if(demo){setSearchResults(DEMO_DOCUMENTS.filter(d=>d.relative_path.toLowerCase().includes(term.toLowerCase())).map(d=>({document_id:'',file_name:d.file_name||'',relative_path:d.relative_path,version:1,snippet:'예시 문서 · 실제 검색 결과가 아닙니다.'})));setSearchLoading(false);return;}
-    try{const data=await api.semanticSearch({query:term,topK:10});if(seq!==searchEpoch.current||!alive.current)return;setSearchResults(data.results);}
-    catch(e){if(seq===searchEpoch.current)setSearchError(stringifyError(e));}
+    try{const data=await api.semanticSearch({query:term,topK:10});if(seq!==searchEpoch.current||!alive.current)return;setSearchResults(recommendations(data.results));}
+    catch(e){if(seq===searchEpoch.current)setSearchError(/503|AI_NOT_CONFIGURED/.test(stringifyError(e))?'검색 서버가 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.':stringifyError(e));}
     finally{if(seq===searchEpoch.current)setSearchLoading(false);}
   },[api,demo,searchTerm]);
   useEffect(()=>{
@@ -275,7 +287,7 @@ export function useWorkspaceModel(){
           if(disposed)return;
           if(overviewResult.status==='fulfilled'){setOverview(overviewResult.value);if(overviewResult.value.documents?.length)setDocuments(overviewResult.value.documents);}
           else setOverviewError(stringifyError(overviewResult.reason));
-          if(statusResult.status==='fulfilled')setDocuments(statusResult.value.documents||[]);
+          if(statusResult.status==='fulfilled'){setDocuments(statusResult.value.documents||[]);setStatusError(statusResult.value.documentError||null)}else setStatusError(stringifyError(statusResult.reason));
           if(syncResult.status==='fulfilled')setSyncFolders(syncResult.value.folders||[]);
           if(noticeResult.status==='fulfilled'){setNotices(noticeResult.value.notifications);setNoticeTotal(noticeResult.value.total_count);setUnread(noticeResult.value.unread_count);}
           else setNoticeError(stringifyError(noticeResult.reason));
@@ -286,27 +298,18 @@ export function useWorkspaceModel(){
     // Main owns long-running upload; one-time subscriptions must not be recreated.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
-  const shouldPoll=session.running||documents.some(r=>['uploaded','processing'].includes(statStatus(r)));
+  const derivedRows=useMemo(()=>mergeResults(documents,session),[documents,session])
+  const shouldPoll=session.running||!!statusError||derivedRows.some(r=>['upload_pending','uploaded','processing','pending'].includes(statStatus(r)))
   useEffect(()=>{
-    if(demo||initializing||!shouldPoll){pollStarted.current=null;return;}
-    if(pollStarted.current===null)pollStarted.current=Date.now();
-    const began=pollStarted.current;
-    let cancelled=false;let handle:ReturnType<typeof setTimeout>|null=null;
-    const tick=()=>{
-      if(cancelled)return;
-      const elapsed=Date.now()-began;
-      if(elapsed>=30*60_000)return; // Leave a manual refresh control, never mark processing as failed.
-      handle=setTimeout(()=>{
-        void Promise.allSettled([api.uploadSession(),api.workspaceStatus()]).then(([u,d])=>{
-          if(cancelled)return;
-          if(u.status==='fulfilled')setSession(u.value);
-          if(d.status==='fulfilled')setDocuments(d.value.documents||[]);
-        }).finally(tick);
-      },elapsed<5*60_000?5000:30000);
-    };
-    tick();
-    return()=>{cancelled=true;if(handle!==null)clearTimeout(handle);};
-  },[api,shouldPoll,demo,initializing]);
+    if(demo||initializing)return
+    let cancelled=false,timer:ReturnType<typeof setTimeout>
+    const schedule=()=>{if(!cancelled)timer=setTimeout(async()=>{
+      await Promise.allSettled([refreshStatus(),refreshUpload()]);schedule()
+    },shouldPoll?5000:60000)}
+    schedule()
+    return()=>{cancelled=true;clearTimeout(timer)}
+  },[shouldPoll,demo,initializing,refreshStatus,refreshUpload])
+  useEffect(()=>{if(!initializing&&!demo&&['manage','result'].includes(page))void refreshStatus()},[page,initializing,demo,refreshStatus])
   useEffect(()=>{
     if(demo||initializing)return;
     const poll=setInterval(()=>{
@@ -316,18 +319,9 @@ export function useWorkspaceModel(){
     return()=>clearInterval(poll);
   },[demo,initializing,page,loadNotices,noticeOffset,noticeFilter]);
 
-  const derivedRows=useMemo(()=>{
-    const merged=new Map<string,DocumentRow>();
-    for(const row of documents)merged.set(row.relative_path,row);
-    for(const row of session.result?.successful||[])merged.set(row.relative_path,{...merged.get(row.relative_path),...row});
-    for(const row of session.result?.uploadErrors||[])merged.set(row.relative_path,{...merged.get(row.relative_path),...row,status:row.status||'upload_failed'});
-    for(const row of session.uploadErrors||[])merged.set(row.relative_path,{...merged.get(row.relative_path),...row,status:row.status||'upload_failed'});
-    if(scan)for(const f of filePaths)if(isExcluded(f.relative,exclusions))merged.set(f.relative,{relative_path:f.relative,status:'excluded'});
-    return [...merged.values()];
-  },[documents,session.result,session.uploadErrors,scan,filePaths,exclusions]);
   const metrics=useMemo(()=>counts(derivedRows),[derivedRows]);
 
-  return {api,page,navigate,demo,initializing,scan,scanning,exclusions,expanded,onlyExcluded,setOnlyExcluded,deviceName,setDeviceName,
+  return {api,page,navigate,demo,initializing,scan,scans,remove,locked,excluded,scanning,exclusions,expanded,onlyExcluded,setOnlyExcluded,deviceName,setDeviceName,
     treeRows,filePaths,excludedCount,chooseFolder,dropFolder,toggleExcluded,toggleExpanded,resetExclusions,
     overview,overviewError,refreshOverview,session,refreshUpload,refreshStatus,documents,derivedRows,metrics,statusError,busy,beginUpload,retryAll,retryOne,resultFilter,setResultFilter,resultExpanded,setResultExpanded,showDocument,documentDetail,setDocumentDetail,
     syncFolders,syncError,refreshSync,rescanSync,stopSync,

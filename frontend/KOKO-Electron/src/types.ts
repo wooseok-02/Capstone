@@ -43,12 +43,13 @@ export interface KokoBridge {
   revealNotificationDocument(input:{documentId:string;version:number}):Promise<{opened:boolean;reason?:string|null}>;
   downloadDocument(input:{documentId:string;version?:number;fileName?:string}):Promise<import('./workspace/model').DownloadResult>;
   getAppMode():Promise<{demoMode:boolean;canUseBackend:boolean;notificationPreview?:boolean}>;
-  chooseWorkspaceFolder():Promise<import('./workspace/model').ScanResponse|null>;
+  releaseSelection(token:string):Promise<void>;
+  chooseWorkspaceFolder(files?:boolean):Promise<import('./workspace/model').ScanResponse[]|null>;
   resolveDroppedFolderPaths(files:File[]):string[];
-  dropWorkspaceFolder(paths:string[]):Promise<import('./workspace/model').ScanResponse>;
+  dropWorkspaceFolder(paths:string[]):Promise<import('./workspace/model').ScanResponse[]>;
   uploadSession():Promise<import('./workspace/model').UploadSession>;
-  workspaceUpload(input:{path:string;exclusions:string[];deviceName:string}):Promise<import('./workspace/model').UploadResult|{cancelled:true}>;
-  workspaceStatus():Promise<{documents:import('./workspace/model').DocumentRow[];configured:boolean;folderId?:string}>;
+  workspaceUpload(input:{items:{token:string;exclusions:string[]}[];deviceName:string}):Promise<import('./workspace/model').UploadResult|{cancelled:true}>;
+  workspaceStatus():Promise<import('./workspace/model').Overview & {documents:import('./workspace/model').DocumentRow[];configured:boolean;folderId?:string}>;
   workspaceOverview():Promise<import('./workspace/model').Overview>;
   workspaceConnection():Promise<unknown>;
   retryAllFailed(folderId:string):Promise<import('./workspace/model').RetryResult>;

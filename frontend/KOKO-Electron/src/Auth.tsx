@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { FormEvent, ChangeEvent } from 'react';
 import iconImage from '../assets/koko-icon.png';
 import { useKokoTheme } from './useKokoTheme';
 import type { AuthSnapshot } from './types';
@@ -7,8 +6,7 @@ import type { AuthSnapshot } from './types';
 const BUSY = new Set(['preparing','waiting','exchanging','restoring']);
 export default function Auth() {
   const [auth, setAuth] = useState<AuthSnapshot | null>(null);
-  const [apiBaseUrl, setApiBaseUrl] = useState('');
-  const [message, setMessage] = useState<string>('백엔드 서버 주소를 설정하면 로그인을 시작할 수 있어요.');
+  const [message, setMessage] = useState<string>('로그인을 준비하고 있어요.');
   const [messageType, setMessageType] = useState<'normal'|'error'>('normal');
   const [busyOverride, setBusyOverride] = useState(false);
   const { theme, toggleTheme } = useKokoTheme();
@@ -16,10 +14,9 @@ export default function Auth() {
   const applyState = useCallback((next: AuthSnapshot) => {
     if (!next || typeof next !== 'object') return;
     setAuth(next);
-    if (typeof next.apiBaseUrl === 'string') setApiBaseUrl(next.apiBaseUrl);
     const busy = BUSY.has(next.phase || '');
     if (next.phase === 'error') {setMessageType('error');setMessage(next.message || '로그인에 실패했습니다.');}
-    else {setMessageType('normal');setMessage(next.message || (busy ? '처리 중…' : next.apiConfigured ? '소셜 로그인 버튼을 누르면 기본 브라우저가 열려요.' : '팀 백엔드 서버 주소를 저장해 주세요.'));}
+    else {setMessageType('normal');setMessage(next.message || (busy ? '처리 중…' : next.apiConfigured ? '소셜 로그인 버튼을 누르면 기본 브라우저가 열려요.' : '연결을 확인한 뒤 다시 시도해 주세요.'));}
     setBusyOverride(false);
   }, []);
   useEffect(() => {
@@ -33,13 +30,6 @@ export default function Auth() {
   const busy = busyOverride || BUSY.has(auth?.phase || '');
   const canCancel = auth?.phase === 'preparing' || auth?.phase === 'waiting';
   useEffect(() => { document.title = loggedIn ? '코코 (KOKO) — 내 계정' : `코코 (KOKO) — ${firstTime ? '회원가입' : '로그인'}`; }, [loggedIn,firstTime]);
-  const saveApi = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    try {
-      applyState(await window.koko.setApiBase(apiBaseUrl));
-      setMessage('백엔드 서버 주소를 저장했어요.');setMessageType('normal');
-    } catch (err) {setMessageType('error');setMessage(err instanceof Error ? err.message : '서버 주소 저장 실패');}
-  };
   const login = async (provider: string) => {
     if (busy || !configured) return;
     setBusyOverride(true);
@@ -58,10 +48,6 @@ export default function Auth() {
           <div className="auth-intro"><div className="badge" id="mode-tag">{firstTime?'간편 가입':'로그인'}</div>
             <h1 id="headline">{firstTime?'회원가입 방식을 선택하세요':'코코에 로그인하세요'}</h1>
             <p id="subtitle">{firstTime?'처음 연결하는 계정은 로그인할 때 자동으로 가입돼요.':'연결했던 계정으로 다시 시작해요.'}</p></div>
-          <section className="api-setup" aria-label="백엔드 API 서버 설정"><div className="api-label-line"><strong>백엔드 서버</strong><span id="server-state">{configured?'연결 주소 설정됨':'주소 설정 필요'}</span></div>
-            <form id="api-config-form" className="config-row" onSubmit={saveApi}><input id="api-base" name="api-base" type="url" placeholder="https://api.example.com" aria-label="백엔드 서버 기본 주소" autoComplete="off" spellCheck={false} required disabled={busy} value={apiBaseUrl} onChange={(e:ChangeEvent<HTMLInputElement>)=>setApiBaseUrl(e.target.value)}/>
-              <button type="submit" className="save-config" disabled={busy}>저장</button></form>
-            <p className="setup-help">팀 백엔드 주소를 한 번 입력해 주세요. 로컬 테스트는 http://127.0.0.1:포트 도 허용돼요.</p></section>
           <div className="provider-list" aria-label="소셜 로그인 제공자">
             <button className="provider naver" data-provider="naver" type="button" disabled={!configured||busy} onClick={()=>void login('naver')}><span className="provider-icon naver-mark" aria-hidden="true">N</span><span id="naver-text">{firstTime?'네이버로 간편가입':'네이버 로그인'}</span></button>
             <button className="provider google" data-provider="google" type="button" disabled={!configured||busy} onClick={()=>void login('google')}><span className="provider-icon google-mark" aria-hidden="true">G</span><span id="google-text">{firstTime?'Google 계정으로 가입':'Google 로그인'}</span></button>

@@ -1,3 +1,7 @@
+## KOKO v0.7.4
+
+[0.7.4 변경 내역](docs/history/README_V074_UPDATE.md) · 아래는 이전 버전의 실행 안내와 변경 기록입니다.
+
 > **2026-12-07 검증 업데이트:** 소스 회귀 테스트 130/130 통과, `npm run check:sources` 및 `npm run typecheck:core` 통과. 현재 검증 환경에서는 npm 의존성 설치가 실패하여 전체 `npm run check`, `npm run build`, Electron GUI 실행은 통과 확인되지 않았습니다. Windows에서는 `VERIFY_KOKO_WINDOWS.cmd`로 새 의존성을 설치하고 전체 검사를 실행한 뒤, GUI와 실제 Backend 동작을 직접 확인해야 합니다. ZIP의 생성된 JavaScript/프론트엔드 빌드 산출물은 배포본의 근거로 삼지 않습니다. 실제 Git Commit/Push와 깨끗한 Clone 검증은 별도로 수행해야 합니다. 상세 내역: `KOKO_RELEASE_VALIDATION_2026-12-07.md`.
 
 > **알림 내역 UI 최신 반영 (2026-12-04):** 알림 내역 화면의 필터를 **전체 / 읽지 않음** 두 개로 확정하고, 기존 KOKO 라이트 테마에 맞춰 제목·시간·상세 보기 레이아웃을 정리했습니다. 사이드바 `관련 기록` 메뉴와 알림 API 및 8개 페이지네이션은 유지됩니다. 상세 내역은 [`docs/KOKO_NOTIFICATION_TWO_FILTER_UI_CHANGE.md`](docs/KOKO_NOTIFICATION_TWO_FILTER_UI_CHANGE.md)에서 확인하세요.

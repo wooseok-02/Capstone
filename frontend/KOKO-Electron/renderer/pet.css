@@ -26,3 +26,9 @@ body { font-family: 'Malgun Gothic', 'Noto Sans KR', system-ui, sans-serif; }
 
 /* Final readable fallback if both the Vite-emitted asset and packaged original cannot load. */
 .pet-image-fallback { display: grid; place-items: center; width: 100%; height: 100%; font-size: 130px; user-select: none; pointer-events: none; }
+
+#pet{left:calc(50% - 126px)}
+.pet-notification{max-height:172px;overflow-y:auto;overflow-wrap:anywhere}
+.pet-notice-open strong,.pet-notice-open small{white-space:pre-wrap;overflow-wrap:anywhere}
+.pet-notice-open strong{font-size:17px}
+.pet-notice-open small{font-size:15px}
