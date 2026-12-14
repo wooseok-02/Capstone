@@ -805,7 +805,7 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 
 ## 백엔드 ↔ AI 서버
 
-AI 서버는 백엔드만 호출하며 Modal 프록시 인증 헤더 `Modal-Key: <AI_MODAL_KEY>`, `Modal-Secret: <AI_MODAL_SECRET>`으로 인증합니다. 인증이 틀리면 Modal이 `401`을 반환합니다(`AI_HTTP_401`). AI 서버는 문서를 한 번에 하나씩 처리하므로 백엔드도 서버 안의 대기열에서 하나씩 보냅니다. 로컬 경로는 보내지 않습니다. 형식은 AI 브랜치의 `Upload_API.md`를 따릅니다.
+AI 서버는 백엔드만 호출하며 Modal 프록시 인증 헤더 `Modal-Key: <AI_MODAL_KEY>`, `Modal-Secret: <AI_MODAL_SECRET>`으로 인증합니다. 인증이 틀리면 Modal이 `401`을 반환합니다(`AI_HTTP_401`). AI 서버는 문서를 한 번에 하나씩 처리하므로 백엔드도 서버 안의 대기열에서 하나씩 보냅니다. 로컬 경로는 보내지 않습니다. 형식은 AI 브랜치의 `../../ai/Upload_API.md`를 따릅니다.
 
 **문서 처리** `POST {AI_PROCESS_URL}` (현재 Modal의 `/upload`)
 
