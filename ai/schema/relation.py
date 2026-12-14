@@ -15,11 +15,18 @@ class NotificationContent(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str = Field(
-        description="관계 유형에 맞는 사용자용 알림 제목"
+        description=(
+            "두 기록이 실제로 연결되는 구체적인 핵심 주제. "
+            "사용자가 기록의 내용을 떠올릴 수 있는 간결한 제목"
+        )
     )
 
     bubble_message: str = Field(
-        description="AI 펫이 전달할 짧은 한 문장 메시지"
+        description=(
+            "title의 문구를 그대로 포함하며 "
+            "관련 기록의 발견 사실과 관계의 특징을 "
+            "친근하게 전달하는 한 문장"
+        )
     )
 
     source_excerpt: str = Field(

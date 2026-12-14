@@ -128,6 +128,22 @@ def test_real_llm_relation(
     assert notification is not None
     assert notification["title"].strip()
     assert notification["bubble_message"].strip()
+    # 제목과 말풍선의 일관성 검증
+    title = notification["title"]
+    bubble_message = notification["bubble_message"]
+
+    assert title in bubble_message
+
+    # 의미 없는 일반 제목 검증
+    generic_titles = {
+        "중복된 내용 발견",
+        "유사한 기록 발견",
+        "충돌하는 기록 발견",
+        "관련 기록 발견",
+        "기존 기록을 발견했어요",
+    }
+
+    assert title.strip() not in generic_titles
 
     related_document = notification["related_documents"][0]
 
