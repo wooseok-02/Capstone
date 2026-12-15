@@ -1,0 +1,97 @@
+name: KOKO desktop
+on:
+  push:
+    branches: [main, dev, 'feature/koko-frontend*']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: frontend/KOKO-Electron
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, arch: x64, ext: exe}
+          - {os: macos-15, arch: arm64, ext: dmg}
+          - {os: macos-15-intel, arch: x64, ext: dmg}
+          - {os: ubuntu-latest, arch: x64, ext: check}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run build
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          npx --no-install electron-builder --win nsis --x64 --publish never
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Get-ChildItem dist/KOKO-Setup-*.exe | Select-Object -First 1
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList '/S' -PassThru -Wait
+          if ($install.ExitCode) { throw "Install failed" }
+          $exe = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter '코코 KOKO.exe' | Select-Object -First 1
+          if (!$exe) { throw "KOKO missing" }
+          Get-Process '코코 KOKO' -ErrorAction SilentlyContinue | Stop-Process -Force
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) { throw "KOKO exited early" }
+          Stop-Process -Id $p.Id
+      - if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx --no-install electron-builder --mac dmg --universal --config.productName=KOKO --config.mac.identity=null --config.afterPack=./scripts/mac-adhoc.cjs --publish never
+          image=(dist/KOKO-*-universal.dmg)
+          hdiutil verify "${image[0]}"
+          mount="$RUNNER_TEMP/koko-volume"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${image[0]}"
+          trap 'hdiutil detach "$mount"' EXIT
+          ditto "$mount/KOKO.app" "$RUNNER_TEMP/KOKO.app"
+          app="$RUNNER_TEMP/KOKO.app"
+          lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/KOKO"
+          codesign --verify --deep --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = KOKO
+          "$app/Contents/MacOS/KOKO" &
+          pid=$!
+          sleep 10
+          kill -0 "$pid"
+          kill "$pid"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows' || matrix.arch == 'arm64'
+        with:
+          name: koko-${{ matrix.os }}-${{ matrix.arch }}
+          path: frontend/KOKO-Electron/dist/KOKO-*.${{ matrix.ext }}
+          if-no-files-found: error
+  release:
+    needs: validate
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: installers
+          merge-multiple: true
+          pattern: koko-*
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          v=$(node -p "require('./package.json').version")
+          tag="$GITHUB_REF_NAME"
+          test "$tag" = "v$v" || test "$tag" = "v$v-r5"
+          cd "$GITHUB_WORKSPACE/installers"
+          files=("KOKO-Setup-$v-x64.exe" "KOKO-$v-universal.dmg")
+          sha256sum "${files[@]}" > SHA256SUMS.txt
+          gh release create "$tag" "${files[@]}" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --title "KOKO $tag" --generate-notes

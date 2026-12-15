@@ -67,7 +67,10 @@ export function useWorkspaceModel(){
 
   const inform=useCallback((message:string)=>setToast(message),[]);
   useEffect(()=>{if(!toast)return;const t=setTimeout(()=>setToast(''),3900);return ()=>clearTimeout(t);},[toast]);
-  const navigate=useCallback((next:Page)=>setPage(next),[]);
+  const [folder,setFolder]=useState('');
+  const hidden=useRef(new Set<string>());
+  const demoNotices=()=>DEMO_NOTICES.map(n=>({...n,is_read:n.is_read||demoReadIds.current.has(n.notification_id)})).filter(n=>!hidden.current.has(n.notification_id));
+  const navigate=useCallback((next:Page)=>setPage(next==='related'?'history':next),[]);
   const run=useCallback(async<T,>(label:string,fn:()=>Promise<T>):Promise<T|undefined>=>{
     setBusy(label);
     try{return await fn();}catch(e){inform(label+': '+stringifyError(e));return undefined;}finally{setBusy(null);}
@@ -99,11 +102,11 @@ export function useWorkspaceModel(){
     const seq=++noticeEpoch.current;
     const target=Math.max(0,Math.floor(offset/NOTICE_PAGE_SIZE)*NOTICE_PAGE_SIZE);
     setNoticeLoading(true);setNoticeError(null);
-    if(demo){const allRows=DEMO_NOTICES.map(n=>({...n,is_read:n.is_read||demoReadIds.current.has(n.notification_id)}));
+    if(demo){const allRows=demoNotices().map(n=>({...n,is_read:n.is_read||demoReadIds.current.has(n.notification_id)}));
       const demoRows=filter==='unread'?allRows.filter(n=>!n.is_read):allRows;
       const max=Math.max(0,Math.ceil(demoRows.length/NOTICE_PAGE_SIZE)-1)*NOTICE_PAGE_SIZE;
       const safeOffset=Math.min(target,max);
-      setNotices(demoRows.slice(safeOffset,safeOffset+NOTICE_PAGE_SIZE));setNoticeTotal(DEMO_NOTICES.length);
+      setNotices(demoRows.slice(safeOffset,safeOffset+NOTICE_PAGE_SIZE));setNoticeTotal(demoNotices().length);
       setUnread(allRows.filter(n=>!n.is_read).length);setNoticeOffset(safeOffset);setNoticeLoading(false);return;}
     try{
       let result=await api.notifications({limit:NOTICE_PAGE_SIZE,offset:target,unreadOnly:filter==='unread'});
@@ -211,6 +214,7 @@ export function useWorkspaceModel(){
  await refreshUpload();await refreshStatus()
  })
   const retryOne=useCallback(async(row:DocumentRow)=>{
+    if(demo){setDocuments(rows=>rows.map(r=>r.document_id===row.document_id?{...r,status:'ready'}:r));return;}
     const folderId=row.folder_id||session.result?.folderId||session.failedFolderId||overview?.folderId;
     if(!folderId)return inform('폴더 정보가 없습니다.');
     await run('파일 재시도',async()=>{
@@ -218,18 +222,18 @@ export function useWorkspaceModel(){
       else await api.retryLocalFailed({folderId,relativePath:row.relative_path});
       await refreshUpload();await refreshStatus();inform('재시도를 요청했어요.');
     });
-  },[api,session,overview,inform,run,refreshUpload,refreshStatus]);
+  },[demo,api,session,overview,inform,run,refreshUpload,refreshStatus]);
 
   const doSearch=useCallback(async(query=searchTerm)=>{
     const term=query.trim();setSearchTerm(query);setSearchSubmitted(term);const seq=++searchEpoch.current;
     setSearchError(null);setLocalFiles({});setSearchResults([]);
     if(!term){setSearchLoading(false);return;}
     setSearchLoading(true);
-    if(demo){setSearchResults(DEMO_DOCUMENTS.filter(d=>d.relative_path.toLowerCase().includes(term.toLowerCase())).map(d=>({document_id:'',file_name:d.file_name||'',relative_path:d.relative_path,version:1,snippet:'예시 문서 · 실제 검색 결과가 아닙니다.'})));setSearchLoading(false);return;}
+    if(demo){setSearchResults(documents.filter(d=>d.relative_path.toLowerCase().includes(term.toLowerCase())).map(d=>({document_id:'',file_name:d.file_name||'',relative_path:d.relative_path,version:1,snippet:'예시 문서 · 실제 검색 결과가 아닙니다.'})));setSearchLoading(false);return;}
     try{const data=await api.semanticSearch({query:term,topK:10});if(seq!==searchEpoch.current||!alive.current)return;setSearchResults(recommendations(data.results));}
     catch(e){if(seq===searchEpoch.current)setSearchError(/503|AI_NOT_CONFIGURED/.test(stringifyError(e))?'검색 서버가 아직 준비되지 않았어요. 잠시 후 다시 시도해 주세요.':stringifyError(e));}
     finally{if(seq===searchEpoch.current)setSearchLoading(false);}
-  },[api,demo,searchTerm]);
+  },[api,demo,searchTerm,documents]);
   useEffect(()=>{
     // Async per-hit availability (path, version, SHA-256) stays inside Electron Main.
     if(demo||searchResults.length===0){setFileCheckBusy(false);return;}
@@ -291,7 +295,15 @@ export function useWorkspaceModel(){
           if(syncResult.status==='fulfilled')setSyncFolders(syncResult.value.folders||[]);
           if(noticeResult.status==='fulfilled'){setNotices(noticeResult.value.notifications);setNoticeTotal(noticeResult.value.total_count);setUnread(noticeResult.value.unread_count);}
           else setNoticeError(stringifyError(noticeResult.reason));
-        }else{setNotices(DEMO_NOTICES.slice(0,NOTICE_PAGE_SIZE));setNoticeTotal(DEMO_NOTICES.length);setUnread(DEMO_NOTICES.filter(n=>!n.is_read).length);}
+         }else{
+          const folders=['강의자료','프로젝트','개인 기록'].map((name,i)=>({name,id:'demo'+i}));
+          setOverview({folders});
+          setDocuments(folders.flatMap((f,i)=>[
+            ['운영체제 정리.txt','프로세스 스케줄링.pdf','스레드와 동기화.docx','운영체제 발표자료.pptx'],
+            ['기획/요구사항.md','설계/화면 흐름.pdf','개발 일지.md','회의록.txt','테스트 결과.txt','배포 안내.pdf'],
+            ['주간 회고.md','학습 노트.txt']
+          ][i].map((path,j)=>({folder_id:f.id,document_id:f.id+'-'+j,relative_path:path,file_name:path.split('/').pop(),status:i===0&&j===3?'processing_failed':i===0&&j===2?'processing':'ready'}))));
+          setNotices(DEMO_NOTICES.slice(0,NOTICE_PAGE_SIZE));setNoticeTotal(demoNotices().length);setUnread(DEMO_NOTICES.filter(n=>!n.is_read).length);}
       }catch(e){if(!disposed)inform('작업실 초기화 오류: '+stringifyError(e));}finally{if(!disposed)setInitializing(false);}
     })();
     return()=>{disposed=true;alive.current=false;offProgress?.();offSync?.();offOpen?.();offNotices?.();};
@@ -321,7 +333,25 @@ export function useWorkspaceModel(){
 
   const metrics=useMemo(()=>counts(derivedRows),[derivedRows]);
 
-  return {api,page,navigate,demo,initializing,scan,scans,remove,locked,excluded,scanning,exclusions,expanded,onlyExcluded,setOnlyExcluded,deviceName,setDeviceName,
+  async function removeRecords(kind:'notice'|'document',ids:string[]){
+    const ok=new Set<string>();let error='';
+    for(const id of new Set(ids)){
+      try{if(!demo)await api.removeRecord(kind,id);ok.add(id)}
+      catch(e){error=stringifyError(e);if(/401|405|로그인|계정/.test(error))break}
+    }
+    if(kind==='notice'){
+      if(demo)ok.forEach(id=>hidden.current.add(id));
+      setNotices(rows=>rows.filter(n=>!ok.has(n.notification_id)));
+    }else{
+      setDocuments(rows=>rows.filter(d=>!ok.has(d.document_id||d.id||'')));
+      setSearchResults([]);setDocumentDetail(null);
+      if(!demo)await Promise.allSettled([refreshStatus(),refreshUpload()]);
+    }
+    const v=currentNoticeView.current;
+    await loadNotices(v.noticeOffset,v.noticeFilter);
+    return {ok,error};
+  }
+  return {removeRecords,folder,setFolder,demoNotices,api,page,navigate,demo,initializing,scan,scans,remove,locked,excluded,scanning,exclusions,expanded,onlyExcluded,setOnlyExcluded,deviceName,setDeviceName,
     treeRows,filePaths,excludedCount,chooseFolder,dropFolder,toggleExcluded,toggleExpanded,resetExclusions,
     overview,overviewError,refreshOverview,session,refreshUpload,refreshStatus,documents,derivedRows,metrics,statusError,busy,beginUpload,retryAll,retryOne,resultFilter,setResultFilter,resultExpanded,setResultExpanded,showDocument,documentDetail,setDocumentDetail,
     syncFolders,syncError,refreshSync,rescanSync,stopSync,

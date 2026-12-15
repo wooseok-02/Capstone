@@ -10,7 +10,7 @@ export interface UploadResult {excluded?:DocumentRow[];folderId?:string;selected
 export interface UploadSession {running:boolean;progress:ProgressEvent|null;result:UploadResult|null;error:string|null;uploadErrors?:DocumentRow[];failedFolderId?:string|null;startedAt?:number|null;finishedAt?:number|null}
 export interface FolderSummary {id:string;name:string;status?:string;created_at?:string|null}
 export interface Overview {demoMode?:boolean;connected?:boolean;folders?:FolderSummary[];folderId?:string|null;documents?:DocumentRow[];documentError?:string|null;hasActualData?:boolean}
-export interface Notice {notification_id:string;is_read:boolean;title:string|null;bubble_message?:string|null;source_device_id?:string|null;created_at:string;related_document_count:number}
+export interface Notice {relationship_type?:string;notification_id:string;is_read:boolean;title:string|null;bubble_message?:string|null;source_device_id?:string|null;created_at:string;related_document_count:number}
 export interface NoticePage {notifications:Notice[];total_count:number;unread_count:number}
 export interface NoticeDocument {relationship_type?:'conflict'|'similar'|'duplicate'|null;document_id:string;file_name:string;version:number;connection_reason?:string;source_excerpt?:string|null;related_excerpt?:string|null}
 export interface NoticeDetail extends Omit<Notice,'related_document_count'> {source_document:NoticeDocument;related_documents:NoticeDocument[]}
@@ -61,6 +61,7 @@ const demoTitles = [
   '프로젝트 기획과 관련된 기록이 있어요','기존 회의록과 연결된 내용이 있어요'
 ];
 export const DEMO_NOTICES:Notice[]=Array.from({length:83},(_,i)=>({
+  relationship_type:["similar","conflict","duplicate"][i%3],
   notification_id:`demo-n${i+1}`,title:demoTitles[i%demoTitles.length],
   bubble_message:'비슷한 기록을 발견했어요! (시연용)',is_read:!(i<3||(i>=5&&i<=80&&i%5===0)),
   created_at:new Date(Date.UTC(2026,11,4,1,30)-i*60*60_000).toISOString(),

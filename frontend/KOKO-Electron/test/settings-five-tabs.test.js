@@ -28,7 +28,8 @@ test('settings actions use actual account status, persistent themes, preferences
   assert.match(src,/w\.toggleTheme\(\)/);
   assert.match(src,/w\.demo/);
   assert.match(src,/로그인 제공 정보에 없음/);
-  assert.match(src,/현재 앱에는 자동 업데이트 확인 서버가 연결되어 있지 않습니다/);
+  assert.ok(src.includes("await w.api.checkUpdate()"));
+  assert.ok(src.includes("disabled={checking}"));
   assert.doesNotMatch(src,/최신 버전입니다/);
 });
 test('Electron bridge validates window sender and persists local settings',()=>{
