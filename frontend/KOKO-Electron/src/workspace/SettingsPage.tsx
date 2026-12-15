@@ -46,6 +46,13 @@ export function SettingsPage(){
     const offAuth=w.api.onAuthState(p=>{if(active)setAuth(p);});
     return()=>{active=false;offPrefs?.();offAuth?.();};
   },[w.api]);
+  useEffect(()=>{
+    if(busy)return;
+    let active=true;
+    const refresh=()=>void w.api.getAppSettings().then(p=>{if(active)setSettings(p)}).catch(()=>{});
+    window.addEventListener('focus',refresh);
+    return ()=>{active=false;window.removeEventListener('focus',refresh)};
+  },[w.api,busy]);
   const change=async(patch:Partial<KokoAppSettings>)=>{
     setError('');setBusy(true);
     try {setSettings(await w.api.setAppSettings(patch));}
@@ -61,6 +68,14 @@ export function SettingsPage(){
       try{setSettings(await w.api.getAppSettings());}catch{}
     });
   };
+  const [status,setStatus]=useState('확인 전');
+  const [checking,setChecking]=useState(false);
+  async function checkUpdate(){
+    setChecking(true);setStatus('업데이트 확인 및 다운로드 준비 중…');
+    try{setStatus(await w.api.checkUpdate())}
+    catch(e){setStatus(String(e).split('Error: ').pop()||'업데이트 실패')}
+    finally{setChecking(false)}
+  }
   const current=settings;
   const provider=(auth?.user?.provider||'').toLowerCase();
   const linked=!w.demo&&!!auth?.loggedIn&&!!auth?.user;
@@ -118,9 +133,9 @@ export function SettingsPage(){
           <p className="ks-hint">집중 모드에서도 기존 알림 내역과 읽음 상태는 유지됩니다.</p></>}
         </>}
         {section==='launch'&&<>
-          <DetailHead title="프로그램 실행 설정" desc="Windows 시작과 KOKO 창 닫기 동작을 설정합니다."/>
-          {loading}{current&&<><SettingRow icon="▣" title="Windows 시작 시 자동 실행" desc="컴퓨터가 켜질 때 KOKO를 자동 실행합니다." action={<Switch checked={current.startAtLogin} disabled={busy||!current.canStartAtLogin} label="Windows 시작 시 자동 실행" onChange={v=>void change({startAtLogin:v})}/>}/>
-          {!current.canStartAtLogin&&<p className="ks-hint">Windows에 설치한 KOKO에서 설정할 수 있습니다. 현재 실행 환경에서는 변경할 수 없습니다.</p>}
+          <DetailHead title="프로그램 실행 설정" desc="컴퓨터 로그인 시 자동 실행과 KOKO 창 닫기 동작을 설정합니다."/>
+          {loading}{current&&<><SettingRow icon="▣" title="로그인 시 자동 실행" desc="Windows 또는 Mac 사용자 계정에 로그인하면 KOKO를 실행합니다." action={<Switch checked={current.startAtLogin} disabled={busy||!current.canStartAtLogin} label="로그인 시 자동 실행" onChange={v=>void change({startAtLogin:v})}/>}/>
+          {!current.canStartAtLogin&&<p className="ks-hint">Windows 또는 Mac에 설치한 KOKO에서 설정할 수 있습니다. 현재 실행 환경에서는 변경할 수 없습니다.</p>}
           <section className="ks-subsection"><h3>닫기 버튼 동작</h3><p className="ks-muted">오른쪽 상단 × 버튼을 누를 때의 동작을 선택합니다.</p>
             <label className={'ks-choice'+(current.closeBehavior==='tray'?' selected':'')}><input type="radio" name="closeBehavior" checked={current.closeBehavior==='tray'} disabled={busy} onChange={()=>void change({closeBehavior:'tray'})}/><span><strong>트레이로 최소화 (권장)</strong><small>창을 닫아도 코코가 백그라운드에서 계속 실행됩니다.</small></span></label>
             <label className={'ks-choice'+(current.closeBehavior==='quit'?' selected':'')}><input type="radio" name="closeBehavior" checked={current.closeBehavior==='quit'} disabled={busy} onChange={()=>void change({closeBehavior:'quit'})}/><span><strong>프로그램 완전 종료</strong><small>코코를 완전히 종료하고, 알림과 자동 동기화도 중단합니다.</small></span></label>
@@ -129,8 +144,8 @@ export function SettingsPage(){
         {section==='about'&&<>
           <DetailHead title="프로그램 정보" desc="KOKO의 버전과 업데이트, 이용약관을 확인할 수 있습니다."/>
           <div className="ks-brand"><img src={appSymbol} alt="KOKO 앱 심볼"/><div><strong>KOKO</strong><span>AI 기록 도우미</span></div></div>
-          <div className="ks-data-table"><div><span>버전 정보</span><strong>v{current?.version||'확인 중'}</strong></div><div><span>업데이트 상태</span><strong>자동 업데이트 확인 미연결</strong></div></div>
-          <SettingRow icon="↻" title="업데이트 확인" desc="배포 서버 연결 후 새 버전을 확인할 수 있습니다." action={<button className="ks-neutral-btn" type="button" onClick={()=>setInfoNote('현재 앱에는 자동 업데이트 확인 서버가 연결되어 있지 않습니다. 최신 버전 여부를 확인할 수 없습니다.')}>업데이트 확인</button>}/>
+          <div className="ks-data-table"><div><span>버전 정보</span><strong>v{current?.version||'확인 중'}</strong></div><div><span>업데이트 상태</span><strong>{status}</strong></div></div>
+          <SettingRow icon="↻" title="업데이트 확인" desc="GitHub에서 사전 릴리즈를 포함한 새 버전을 확인합니다." action={<button className="ks-neutral-btn" type="button" disabled={checking} onClick={()=>void checkUpdate()}>{checking?'진행 중…':'업데이트 확인'}</button>}/>
           <div className="ks-policy-links"><button type="button" onClick={()=>setInfoNote('이용약관 문서의 공식 링크가 아직 연결되지 않았습니다. 연결 전에는 임의의 약관을 표시하지 않습니다.')}>▤ <span>이용약관</span> ›</button><button type="button" onClick={()=>setInfoNote('개인정보처리방침 문서의 공식 링크가 아직 연결되지 않았습니다. 연결 전에는 임의의 정책을 표시하지 않습니다.')}>♢ <span>개인정보처리방침</span> ›</button></div>
           {infoNote&&<StatusNote>{infoNote}</StatusNote>}
         </>}

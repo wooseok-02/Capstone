@@ -54,6 +54,8 @@ const bridge: KokoBridge = Object.freeze({
   syncRescan: (folderId) => ipcRenderer.invoke('koko:workspace-sync-rescan',folderId),
   syncStop: (folderId) => ipcRenderer.invoke('koko:workspace-sync-stop',folderId),
   documentDetail: (documentId) => ipcRenderer.invoke('koko:workspace-document-detail',documentId),
+  checkUpdate:()=>ipcRenderer.invoke('koko:check-update'),
+  removeRecord:(kind,id)=>ipcRenderer.invoke('koko:remove-record',kind,id),
   retryDocument: (input) => ipcRenderer.invoke('koko:workspace-retry-document',input),
   onSyncState: (callback) => {const h=(_event,state)=>callback(state);ipcRenderer.on('koko:sync-state',h);return ()=>ipcRenderer.removeListener('koko:sync-state',h);},
   onDocumentProgress: (callback) => {const handler = (_event,state) => callback(state);ipcRenderer.on('koko:document-progress',handler);return () => ipcRenderer.removeListener('koko:document-progress',handler);},

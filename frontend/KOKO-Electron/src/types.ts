@@ -54,6 +54,8 @@ export interface KokoBridge {
   workspaceConnection():Promise<unknown>;
   retryAllFailed(folderId:string):Promise<import('./workspace/model').RetryResult>;
   retryLocalFailed(input:{folderId:string;relativePath:string}):Promise<import('./workspace/model').RetryResult>;
+  checkUpdate():Promise<string>;
+  removeRecord(kind:'notice'|'document',id:string):Promise<void>;
   retryDocument(input:{folderId:string;documentId:string}):Promise<import('./workspace/model').RetryResult>;
   documentDetail(documentId:string):Promise<unknown>;
   notifications(input:{limit:number;offset:number;unreadOnly:boolean}):Promise<import('./workspace/model').NoticePage>;

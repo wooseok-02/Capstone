@@ -24,7 +24,7 @@ export function HomePage(){
       <div className="metric"><div className="metric-title"><span className="iconbox">▱</span><b>연결된 폴더</b><button type="button" onClick={()=>w.navigate('manage')}>관리하기 ›</button></div><strong>{sample?'시연 화면':w.overview?.folders?.length??'—'}</strong><p>{sample?'데모 전용 · 실서버 연결 없음':w.overviewError?'조회 오류: '+w.overviewError:'서버 등록 폴더'}</p><div className="folder-tags">{!sample?w.overview?.folders?.slice(0,3).map(f=><span key={f.id}>▱ {f.name}</span>):<span>예시 화면입니다</span>}</div></div>
       <div className="metric"><div className="metric-title"><span className="iconbox">✧</span><b>분석 상태</b><button type="button" onClick={()=>w.navigate('result')}>처리 현황 보기 ›</button></div><div className="analysis-summary"><div className="progress-circle small" style={{'--pct':total?`${Math.round(metrics.ready/total*100)}%`:'0%'} as React.CSSProperties}><span>{total?Math.round(metrics.ready/total*100)+'%':'—'}</span></div><div><b>문서 처리 상태</b><small>{sample?'실제 데이터 미연결':'AI ready 기준으로 완료 처리'}</small></div></div><div className="status-tiles"><span>완료 <b>{sample?'—':metrics.ready}</b></span><span>진행 중 <b>{sample?'—':metrics.processing}</b></span><span>실패 <b>{sample?'—':metrics.failed}</b></span></div></div>
     </div>
-    <div className="home-bottomcards"><div className="panel recent"><div className="section-head"><div><h2>▤ 최근 저장 문서</h2><p>가장 최근에 저장하거나 변경한 기록이에요.</p></div><button onClick={()=>w.navigate('search')}>전체 보기 ›</button></div>{rows.length?rows.slice(0,6).map((row,i)=><div className="result-row" key={row.document_id||row.relative_path+i}><span>▤ {row.file_name||row.relative_path}</span><small>{labelStatus(statStatus(row))}</small></div>):<PanelEmpty message={sample?'데모에서는 파일을 전송하지 않아요.':'아직 조회된 문서가 없습니다.'}/>}</div>
+    <div className="home-bottomcards"><div className="panel recent"><div className="section-head"><div><h2>▤ 최근 저장 문서</h2><p>가장 최근에 저장하거나 변경한 기록이에요.</p></div><button onClick={()=>w.navigate('search')}>전체 보기 ›</button></div>{rows.length?rows.slice(0,6).map((row,i)=><div className="result-row" data-status={phase(row)} key={row.document_id||row.relative_path+i}><span>▤ {row.file_name||row.relative_path}</span><small>{labelStatus(statStatus(row))}</small></div>):<PanelEmpty message={sample?'데모에서는 파일을 전송하지 않아요.':'아직 조회된 문서가 없습니다.'}/>}</div>
     <div className="panel discovered"><div className="section-head"><div><h2>✧ 새롭게 발견한 관련 기록</h2><p>AI 분석 후 서버가 발견한 연결을 보여줘요.</p></div><button onClick={()=>w.navigate('related')}>전체 보기 ›</button></div>{w.notices.length?<div className="connection-card"><strong>{w.notices[0].title}</strong><p>{w.notices[0].related_document_count}개의 연결 문서가 있어요.</p>{sample&&<small className="demo-note">예시 알림 · 실제 AI 결과 아님</small>}<button className="outline" onClick={()=>void w.openNotice(w.notices[0].notification_id)}>연결된 문서 확인 →</button></div>:<PanelEmpty message="추천 알림이 아직 없어요."/>}</div></div>
     <div className="notification-strip"><div className="bigbell"><img src={bellImage} alt="" className="koko-bell bell-home"/></div><div><b>새 알림 {w.unread}건</b><p>{sample?'시연용 예시 알림입니다.':'서버에서 받은 알림'}</p></div><ul>{w.notices.slice(0,2).map(n=><li key={n.notification_id}><button type="button" className="quiet-link" onClick={()=>void w.openNotice(n.notification_id)}>{n.title}</button></li>)}</ul><button className="primary" onClick={()=>w.navigate('history')}>알림 내역 확인 ›</button></div>
   </PageShell>;
@@ -73,29 +73,80 @@ export function ProgressPage(){
 
 function FileRow({row}:{row:DocumentRow}){
   const w=useWorkspace();const status=statStatus(row),failed=['upload_failed','processing_failed'].includes(status);
-  return <div className="result-row"><span>{status==='ready'?'✓':failed?'!':'◷'}　{row.relative_path}</span><small className={failed?'bad':''}>{labelStatus(status)}{row.error?' · '+row.error:''}</small><div className="doc-actions">
-    {row.document_id&&<button className="outline" onClick={()=>void w.showDocument(row)}>상세 상태</button>}
-    {row.document_id&&status==='ready'&&<button className="outline" onClick={()=>void w.download(row.document_id!,row.file_name||row.relative_path.split('/').pop()||'download',rowVersion(row)||1)}>원본 다운로드</button>}
+  return <div className="result-row" data-status={phase(row)}><span>{status==='ready'?'✓':failed?'!':'◷'}　{row.relative_path}</span><small className={failed?'bad':''}>{phase(row)} · {String(row.updated_at||row.created_at||"").replace("T"," ").slice(0,16)}{row.error?' · '+row.error:''}</small><div className="doc-actions">
+    {!w.demo&&row.document_id&&<button className="outline" onClick={()=>void w.showDocument(row)}>상세 상태</button>}
+    {!w.demo&&row.document_id&&status==='ready'&&<button className="outline" onClick={()=>void w.download(row.document_id!,row.file_name||row.relative_path.split('/').pop()||'download',rowVersion(row)||1)}>원본 다운로드</button>}
     {failed&&<button className="outline" disabled={row.retryable===false||!!w.busy} onClick={()=>void w.retryOne(row)}>다시 시도</button>}
     </div></div>;
 }
-export function ResultPage(){
-  const w=useWorkspace();const c=w.metrics;const filtered=w.derivedRows.filter(r=>{
-    const s=statStatus(r);return w.resultFilter==='all'||w.resultFilter==='ready'&&s==='ready'||w.resultFilter==='pending'&&['upload_pending','uploaded','processing','pending'].includes(s)||w.resultFilter==='failed'&&['upload_failed','processing_failed'].includes(s)||w.resultFilter==='excluded'&&s==='excluded';
-  });
-  return <PageShell id="result"><Heading eyebrow="저장 결과" title="문서 처리 결과를 확인하세요" subtitle="업로드 상태와 AI 분석 상태를 구분해서 보여드려요." actions={<button className="outline" onClick={()=>void w.refreshStatus()}>↻ 서버 상태 새로고침</button>}/>
-    <div className="result-hero"><div className="result-icon">✓</div><div className="result-message"><h2>{w.session.running?'파일을 전송 중이에요':w.session.error?'업로드 중 오류가 발생했어요':'문서 처리 결과'}</h2><p>{w.session.error||w.statusError||'AI 분석이 ready 상태인 파일만 최종 완료입니다.'}</p><div className="actions"><button className="primary" onClick={()=>w.setResultExpanded(!w.resultExpanded)}>{w.resultExpanded?'자세히 접기':'자세히 보기'} →</button><button className="outline" onClick={()=>w.navigate('search')}>⌕ 기록 검색하기</button>{c.failed>0&&<button className="outline" disabled={!!w.busy||w.demo} onClick={()=>void w.retryAll()}>↻ 실패 파일 전체 다시 시도</button>}</div></div>
-    <div className="result-stat"><small>원본 업로드 성공</small><b>{c.uploaded}개</b></div><div className="result-stat"><small>AI 분석 완료</small><b>{c.ready}개</b></div><div className="result-stat"><small>분석 중</small><b>{c.processing}개</b></div><div className="result-stat error"><small>실패</small><b>{c.failed}개</b></div></div>
-    {w.resultExpanded&&<div className="panel results-panel"><div className="section-head"><div><h2>처리 결과 상세</h2><p>실패 항목을 먼저 확인하고 다시 시도할 수 있어요.</p></div><button onClick={()=>w.navigate('manage')}>폴더 관리 ›</button></div>
-      <div className="result-tabs">{(['all','ready','pending','failed','excluded'] as const).map((f,i)=><button type="button" key={f} className={w.resultFilter===f?'active':''} onClick={()=>w.setResultFilter(f)}>{['전체','완료','진행 중','실패','제외'][i]}</button>)}</div>
-      <div className="results-list">{filtered.length?[...new Set(filtered.map(r=>r.folder_id))].map(id=>{
- const rows=filtered.filter(r=>r.folder_id===id),c=counts(w.derivedRows.filter(r=>r.folder_id===id))
- return <section key={id}><h3 className="batch-head">{(w.overview?.folders?.find(f=>f.id===id)?.name||id||'업로드')+(id&&!id.startsWith('local:')?' · '+id.slice(0,8):'')} <small>전체 {c.total} · 완료 {c.ready} · 진행 {c.processing} · 실패 {c.failed} · 제외 {c.excluded}</small></h3>{rows.sort((a,b)=>Number(statStatus(b).endsWith('failed'))-Number(statStatus(a).endsWith('failed'))).map((r,i)=><FileRow key={r.relative_path+i} row={r}/>)}</section>}):<PanelEmpty message="표시할 처리 결과가 없습니다."/>}</div>
-    </div>}
-  </PageShell>;
+function groups(w:ReturnType<typeof useWorkspace>){
+ const map=new Map((w.overview?.folders||[]).map(f=>[f.id,{...f,rows:[] as DocumentRow[]}]))
+ for(const row of w.derivedRows){
+   const id=row.folder_id||w.session.result?.folderId||'local'
+   if(!map.has(id))map.set(id,{id,name:id.startsWith('local')?'로컬 업로드':'폴더 '+id.slice(0,8),rows:[]})
+   map.get(id)!.rows.push(row)
+ }
+ return [...map.values()]
 }
-
-/** Shared screenshot-matched 8/5 server-backed paginator. */
+function phase(r:DocumentRow){
+ const s=statStatus(r)
+ return s==='ready'?'분석 완료':s.endsWith('failed')?'실패':s==='excluded'?'제외':'처리 중'
+}
+export function ResultPage(){
+ const w=useWorkspace(), folders=groups(w)
+ const [q,query]=useState(''),[filter,set]=useState('전체 상태')
+ const term=q.trim().toLowerCase()
+ const items=folders.map(f=>({...f,visible:f.rows.filter(r=>(filter==='전체 상태'||phase(r)===filter)&&(f.name+'/'+r.relative_path).toLowerCase().includes(term))})).filter(f=>f.visible.length||(!term&&filter==='전체 상태'))
+ return <PageShell id="result"><Heading eyebrow="DOCUMENT RESULTS" title="문서 처리 결과" subtitle="모든 폴더의 문서 처리 상태를 확인하고 폴더별로 관리할 수 있어요." actions={!w.demo&&<button className="outline" onClick={()=>void w.refreshStatus()}>새로고침</button>}/>
+ <div className="k75">
+ {(w.statusError||w.session.error)&&<p role="alert">{w.statusError||w.session.error}</p>}
+ <div className="panel totals">{['전체 폴더','전체 문서','분석 완료','처리 중','실패','제외'].map((s,i)=>{
+ const n=i===0?folders.length:i===1?w.derivedRows.length:w.derivedRows.filter(r=>phase(r)===s).length
+ return i===5&&!n?null:<div key={s}>{s}<strong data-status={s}>{n}</strong></div>})}</div>
+ <div className="bar"><input placeholder="폴더명 또는 문서명 검색" value={q} onChange={e=>query(e.target.value)}/><select aria-label="처리 상태" value={filter} onChange={e=>set(e.target.value)}>{['전체 상태','분석 완료','처리 중','실패','제외'].map(s=><option key={s}>{s}</option>)}</select>
+ {w.metrics.failed>0&&!w.demo&&<button className="outline" disabled={!!w.busy} onClick={()=>void w.retryAll()}>실패 전체 재시도</button>}</div>
+ {items.map((f,i)=><FolderResult key={f.id} f={f} first={!i} filtered={!!term||filter!=='전체 상태'}/>)}
+ {!items.length&&<PanelEmpty message={w.initializing?'불러오는 중…':'표시할 문서가 없습니다.'}/>}</div></PageShell>
+}
+function FolderResult({f,first,filtered}:{f:ReturnType<typeof groups>[number]&{visible:DocumentRow[]};first:boolean;filtered:boolean}){
+ const w=useWorkspace(),[open,toggle]=useState(first)
+ useEffect(()=>{if(filtered)toggle(true)},[filtered])
+ return <section className="panel fold"><div className="bar"><button className="grow" aria-expanded={open} onClick={()=>toggle(!open)}>{open?'⌄':'›'}　▱　{f.name}　<small>문서 {f.rows.length}개 {['분석 완료','처리 중','실패','제외'].map(s=>{const n=f.rows.filter(r=>phase(r)===s).length;return n?' · '+s+' '+n:''})}</small></button>
+ <button className="outline" onClick={()=>{w.setFolder(f.id);w.navigate('manage')}}>폴더 관리 →</button></div>
+ {open&&f.visible.map(r=><FileRow row={r} key={r.relative_path}/>)}{open&&!f.visible.length&&<PanelEmpty message="등록된 문서가 없습니다."/>}</section>
+}
+type Entry={id:string;body:React.ReactNode}
+function Selection({kind,entries,scope,all}:{kind:'notice'|'document';entries:Entry[];scope:string;all?:()=>Promise<string[]>}){
+ const w=useWorkspace(),[checked,select]=useState<string[]>([]),[targets,confirm]=useState<string[]>([]),[busy,lock]=useState(false),[message,say]=useState('')
+ const ids=entries.map(e=>e.id).filter(Boolean), selected=ids.filter(id=>checked.includes(id)), full=!!ids.length&&ids.length===selected.length
+ const doc=kind==='document',name=doc?'문서':'알림'
+ async function submit(){
+   lock(true)
+   try{
+     const {ok,error}=await w.removeRecords(kind,targets)
+     select(targets.filter(id=>!ok.has(id)))
+     say(ok.size+'개 삭제됨'+(error?' · '+(targets.length-ok.size)+'개 미삭제 — '+error:''))
+   }catch(e){say(String(e))}finally{confirm([]);lock(false)}
+ }
+ async function collect(){
+   lock(true)
+   try{const list=await all!();confirm(list)}catch(e){say(String(e))}finally{lock(false)}
+ }
+ return <div className="panel fold">
+ <div className="bar"><label><input type="checkbox" ref={el=>{if(el)el.indeterminate=!!selected.length&&!full}} disabled={busy||!ids.length} checked={full} onChange={()=>select(full?[]:ids)}/> {all?'현재 페이지 전체 선택':'전체 선택'}</label>
+ <span>{selected.length}개 선택됨</span>
+ {full&&all&&<button className="outline" disabled={busy} onClick={()=>void collect()}>모든 페이지 선택 후 삭제…</button>}
+ <button className="danger" disabled={busy||!selected.length} onClick={()=>confirm(selected)}>{busy?'처리 중…':full&&!all?'전체 삭제':'선택 삭제'} ({selected.length})</button></div>
+ {message&&<p role="status">{message}</p>}
+ {!entries.length&&<PanelEmpty message={'표시할 '+name+'이 없습니다.'}/>}
+ {entries.map(({id,body},i)=><div className="line" key={id||i} data-picked={selected.includes(id)}><input aria-label={name+' '+(i+1)+' 선택'} type="checkbox" checked={selected.includes(id)} disabled={!id||busy} onChange={e=>select(e.target.checked?[...selected,id]:selected.filter(x=>x!==id))}/>{body}
+ {doc&&<button className="outline" disabled={!id||busy} onClick={()=>confirm([id])}>삭제</button>}</div>)}
+ {!!targets.length&&<dialog aria-label="삭제 확인" ref={el=>{if(el&&!el.open)el.showModal()}} onCancel={e=>{e.preventDefault();if(!busy)confirm([])}}>
+ <h2>{scope}에서 {name} {targets.length}개를 삭제할까요?</h2>
+ <p>{w.demo?'시연 데이터에만 적용됩니다.':doc?'서버 원본과 모든 버전이 삭제됩니다. PC 파일은 유지됩니다. 자동 동기화 시 다시 등록될 수 있습니다.':'문서는 유지되며 삭제한 알림은 복구할 수 없습니다.'}</p>
+ <div className="bar"><button className="outline" autoFocus disabled={busy} onClick={()=>confirm([])}>취소</button><button className="danger" disabled={busy} onClick={()=>void submit()}>{busy?'삭제 중…':targets.length+'개 삭제'}</button></div></dialog>}
+ </div>
+}
 function NoticePaginator(){
   const w=useWorkspace();
   const pages=noticeTotalPages(w.noticeTotal,w.unread,w.noticeFilter);
@@ -121,23 +172,25 @@ function NoticeListFilter(){
   </div>;
 }
 export function NotificationHistoryPage(){
-  const w=useWorkspace();
-  return <PageShell id="history"><div className="koko-notifications koko-notification-history">
-    <div className="koko-notice-topbar">
-      <div className="koko-notice-header"><div className="koko-notice-eyebrow">YOUR QUIET COMPANION</div><h1>알림 내역</h1><p>코코가 전해준 알림을 시간순으로 확인하고, 필요한 내용을 다시 살펴보세요.</p></div>
-      <div className="koko-notice-status" aria-label={`새 알림 ${w.unread}개`}><img src={bellImage} alt=""/><span>새 알림 <b>{w.unread}개</b><small> · 조용히 모으는 중</small></span></div>
-    </div>
-    <NoticeListFilter/>
-    <div className="koko-notice-list" aria-live="polite">{w.noticeLoading?<PanelEmpty message="알림을 불러오는 중이에요…"/>:w.noticeError?<div role="alert" className="koko-notice-error"><p>{w.noticeError}</p><button type="button" onClick={()=>void w.loadNotices()}>다시 시도</button></div>:w.notices.length?w.notices.map(n=><button type="button" key={n.notification_id} className={'koko-notice-row'+(n.is_read?' is-read':' is-unread')} onClick={()=>void w.openNotice(n.notification_id)}>
-      <span className="koko-notice-bell"><img src={bellImage} alt=""/></span>
-      <span className="koko-notice-row-body"><strong>{n.title?.trim()||'관련 기록 알림'}</strong></span>
-      {!n.is_read&&<span className="sr-only">읽지 않은 알림</span>}
-      <time className="koko-notice-time" dateTime={n.created_at}>{formatNoticeDate(n.created_at,true)}</time>
-      <span className="koko-notice-more" aria-hidden="true">상세 보기 →</span>
-    </button>):<PanelEmpty message="표시할 알림이 없어요."/>}</div>
-    <NoticePaginator/>
-    <div className="koko-notice-counter">전체 {w.noticeFilter==='unread'?w.unread:w.noticeTotal}개 · {Math.floor(w.noticeOffset/NOTICE_PAGE_SIZE)+1}/{Math.max(1,noticeTotalPages(w.noticeTotal,w.unread,w.noticeFilter))} 페이지 · {w.notices.length}개 표시 {w.demo?'· 시연용 데이터':''}</div>
-  </div></PageShell>;
+ const w=useWorkspace(), unread=w.noticeFilter==='unread', total=unread?w.unread:w.noticeTotal
+ async function collect(){
+   if(w.demo)return w.demoNotices().filter(n=>!unread||!n.is_read).map(n=>n.notification_id)
+   const ids=new Set<string>()
+   while(ids.size<total){
+     const page=await w.api.notifications({limit:100,offset:ids.size,unreadOnly:unread})
+     const before=ids.size
+     page.notifications.forEach(n=>ids.add(n.notification_id))
+     if((unread?page.unread_count:page.total_count)!==total||ids.size!==before+page.notifications.length||ids.size===before||ids.size>total)throw Error('알림 목록이 변경되었습니다. 새로고침 후 다시 선택하세요.')
+   }
+   return [...ids]
+ }
+ return <PageShell id="history"><Heading eyebrow="RELATED RECORDS" title="관련 기록·알림" subtitle="관련 기록과 알림을 시간순으로 모아봤어요."/>
+ <div className="k75 koko-notifications koko-notification-history"><NoticeListFilter/>
+ {w.noticeError?<button className="outline" onClick={()=>void w.loadNotices()}>{w.noticeError} · 다시 시도</button>:<Selection kind="notice" key={w.noticeFilter+w.noticeOffset} scope={unread?'읽지 않은 알림 목록':'전체 알림 목록'} all={total>w.notices.length?collect:undefined} entries={w.notices.map(n=>{
+ const type=({similar:'유사',duplicate:'반복',conflict:'충돌'} as Record<string,string>)[n.relationship_type||'']||'알림'
+ return {id:n.notification_id,body:<><span data-status={type}>{type}</span><button className="grow" onClick={()=>void w.openNotice(n.notification_id)}>{!n.is_read&&'● '}{n.title||'관련 기록 알림'}<small>관련 문서 {n.related_document_count}개　·　<time className="koko-notice-time">{formatNoticeDate(n.created_at,true)}</time></small></button><button className="outline" onClick={()=>void w.openNotice(n.notification_id)}>상세 보기 →</button></>}
+ })}/>}
+ <NoticePaginator/></div></PageShell>
 }
 /** The accordion controls only the exact related document and its recorded version. */
 function RelatedDocumentCard({file,sourceDeviceId}:{file:NoticeDocument;sourceDeviceId?:string|null}){
@@ -167,7 +220,7 @@ export function NotificationDetailPage(){
   return <PageShell id="detail"><div className="koko-notifications koko-notification-detail">
     <div className="koko-detail-heading"><h1>알림 상세</h1><button type="button" className="koko-detail-back" onClick={()=>w.navigate('history')}>← 알림 내역으로</button></div>
     <div className="koko-detail-grid">
-      <aside className="koko-detail-sidebar"><div className="koko-detail-side-title">알림 내역</div><div className="koko-detail-mini-list">{w.notices.map(n=><button key={n.notification_id} className={'koko-detail-mini'+(w.chosenNotice===n.notification_id?' selected':'')+(n.is_read?' is-read':'')} onClick={()=>void w.openNotice(n.notification_id)}><strong>{n.title?.trim()||'관련 기록 알림'}</strong><small>{formatNoticeDate(n.created_at,true)}</small></button>)}</div><NoticePaginator/><div className="koko-detail-page-label">{Math.floor(w.noticeOffset/NOTICE_PAGE_SIZE)+1} / {Math.max(1,noticeTotalPages(w.noticeTotal,w.unread,w.noticeFilter))} 페이지</div></aside>
+      <aside className="koko-detail-sidebar"><div className="koko-detail-side-title">알림 내역</div><div className="koko-detail-mini-list">{w.notices.map(n=><button key={n.notification_id} className={'koko-detail-mini'+(w.chosenNotice===n.notification_id?' selected':'')+(n.is_read?' is-read':'')} onClick={()=>void w.openNotice(n.notification_id)}><strong>{n.title?.trim()||'관련 기록 알림'}</strong><small><time className="koko-notice-time">{formatNoticeDate(n.created_at,true)}</time></small></button>)}</div><NoticePaginator/><div className="koko-detail-page-label">{Math.floor(w.noticeOffset/NOTICE_PAGE_SIZE)+1} / {Math.max(1,noticeTotalPages(w.noticeTotal,w.unread,w.noticeFilter))} 페이지</div></aside>
       <div className="koko-detail-content">{w.detailLoading?<PanelEmpty message="알림 상세를 불러오는 중이에요…"/>:!detail?<PanelEmpty message="알림을 선택해 주세요."/>:<>
         <div className="koko-detail-overview"><h2>{detail.title?.trim()||'관련 기록 알림'}</h2><p className="koko-detail-date">발견 시각 · {formatNoticeDate(detail.created_at)}</p></div>
         <section className="koko-source-section" aria-label="기준 문서"><h3>기준 문서</h3><div className="koko-source-card"><strong className="koko-source-name"><span aria-hidden="true">▤</span>{detail.source_document.file_name}</strong><p className="koko-source-path"><span>원본 위치</span>{w.sourceLocation||w.sourceLocationNote||'현재 기기에서 확인할 수 없습니다.'}</p></div></section>
@@ -193,26 +246,24 @@ export function SearchPage(){
     </div><p className="demo-footnote">{w.demo?'시연용 목록 · 서버 검색 없음':'실제 API · AI 의미 검색 · 기기별 파일 위치 검증'}</p>
   </PageShell>;
 }
-export function RelatedRecordsPage(){
-  const w=useWorkspace();return <PageShell id="related"><Heading eyebrow="RELATED RECORDS" title="관련 기록" subtitle="AI가 관련된 기록을 조용히 모아뒀어요."/>
-    <div className="panel related-big">{w.notices.length?w.notices.map(n=><div className="live-related-item" key={n.notification_id}><div className="live-related-copy"><strong>{n.title}</strong><p>관련 문서 {n.related_document_count}개</p><small>{new Date(n.created_at).toLocaleString('ko-KR')} · 관련 문서 {n.related_document_count}개</small></div><button className="outline" onClick={()=>void w.openNotice(n.notification_id)}>연결 이유 보기 →</button></div>):<PanelEmpty message={w.demo?'예시 관련 기록이 없습니다.':'서버에 등록된 관련 기록이 없습니다.'}/>}</div>
-  </PageShell>;
+export function ManagePage(){
+ const w=useWorkspace(),folders=groups(w),f=folders.find(g=>g.id===w.folder)||folders[0]
+ const [sub,set]=useState('')
+ const path=(r:DocumentRow)=>r.relative_path.replaceAll('\\','/')
+ const dirs=new Set<string>()
+ for(const r of f?.rows||[]){
+   const parts=path(r).split('/')
+   for(let i=1;i<parts.length;i++)dirs.add(parts.slice(0,i).join('/'))
+ }
+ const folder=sub&&dirs.has(sub)?sub:''
+ const rows=f?.rows.filter(r=>!folder||path(r).startsWith(folder+'/'))||[]
+ return <PageShell id="manage"><Heading eyebrow="CONNECTED FOLDERS" title="연결된 폴더에서 관리하기" subtitle="선택한 폴더와 하위 폴더의 문서를 관리해요." actions={<button className="outline" onClick={()=>w.navigate('result')}>← 문서 처리 결과</button>}/>
+ <div className="k75">{w.statusError&&<p role="alert">{w.statusError}</p>}
+ <div className="manager"><aside className="panel fold"><h3>폴더 트리</h3>
+ {folders.map(g=><div key={g.id}><button aria-pressed={g===f&&!folder} onClick={()=>{w.setFolder(g.id);set('')}}>▱ {g.name}</button>
+ {g===f&&[...dirs].sort().map(d=><button aria-pressed={d===folder} key={d} onClick={()=>set(d)}>{'　'.repeat(d.split('/').length)}↳ {d.split('/').pop()}</button>)}</div>)}</aside>
+ <div><div className="bar"><b className="grow">{f?.name||'연결된 폴더'} {folder&&' / '+folder}</b><button className="outline" onClick={()=>w.navigate('folders')}>＋ 문서 추가</button></div>
+ <Selection key={f?.id+'/'+folder} kind="document" scope={(f?.name||'폴더')+(folder?'/'+folder:'')} entries={rows.map(r=>({id:statStatus(r)==='excluded'?'':r.document_id||r.id||'',body:<><span className="grow">{path(r)}</span><small>{path(r).split('.').pop()?.toUpperCase()}</small><span data-status={phase(r)}>{phase(r)}</span></>}))}/></div></div></div></PageShell>
 }
 
-function ServerTree({rows,depth=0}:{rows:DocumentRow[];depth?:number}){
- const dirs=new Map<string,DocumentRow[]>(),files:DocumentRow[]=[]
- for(const row of rows){
- const parts=row.relative_path.split('/')
- if(parts.length<=depth+1)files.push(row)
- else {const dir=parts[depth];if(!dirs.has(dir))dirs.set(dir,[]);dirs.get(dir)!.push(row)}
- }
- return <div style={{paddingLeft:18}}>{[...dirs].map(([name,items])=><details key={name}><summary>▱ {name} · {items.length}</summary><ServerTree rows={items} depth={depth+1}/></details>)}{files.map(r=><div className="batch-head" key={r.relative_path}><span>▤ {r.relative_path.split('/').pop()}</span><small>{labelStatus(statStatus(r))}</small></div>)}</div>
-}
-export function ManagePage(){
- const w=useWorkspace()
- return <PageShell id="manage"><Heading eyebrow="연결한 폴더" title="폴더 관리" subtitle="서버에 등록된 폴더와 문서의 처리 상태를 확인하세요." actions={<button className="outline" onClick={()=>void w.refreshStatus()}>새로고침</button>}/>
- <section className="panel server-tree">{w.statusError&&<p role="alert">{w.statusError}</p>}{w.overview?.folders?.length?w.overview.folders.map(f=>{
- const rows=w.documents.filter(d=>d.folder_id===f.id)
- return <details key={f.id}><summary>▱ {f.name} · {rows.length}개 <small>{f.created_at?.slice(0,10)} · {f.id.slice(0,8)}</small></summary>{rows.length?<ServerTree rows={rows}/>:<PanelEmpty message="표시할 문서가 없습니다."/>}</details>
- }):<PanelEmpty message={w.initializing?'불러오는 중…':'등록된 폴더가 없습니다.'}/>}</section></PageShell>
-}
+export function RelatedRecordsPage(){return <NotificationHistoryPage/>}

@@ -1,3 +1,4 @@
+import {supportsLogin,loginEnabled,changeLogin} from './lib/login-start';
 import {selectItem,plan,snapshot} from './lib/batch';
 'use strict';
 import { app, BrowserWindow, Menu, Tray, screen, ipcMain, nativeImage, nativeTheme, safeStorage, shell, dialog } from 'electron';
@@ -85,7 +86,7 @@ function inQuietHours(now=new Date()):boolean {
   return start<end?(time>=start&&time<end):(time>=start||time<end);
 }
 function suppressPetPopups():boolean{return !appSettings.popupEnabled||appSettings.focusEnabled||inQuietHours();}
-function publishAppSettings(){for(const win of [workspaceWindow,petWindow])if(win&&!win.isDestroyed())win.webContents.send('koko:app-settings-updated',{...appSettings,version:app.getVersion(),canStartAtLogin:process.platform==='win32'&&app.isPackaged});}
+function publishAppSettings(){for(const win of [workspaceWindow,petWindow])if(win&&!win.isDestroyed())win.webContents.send('koko:app-settings-updated',{...appSettings,version:app.getVersion(),canStartAtLogin:supportsLogin(app,process.platform)});}
 function saveAppSettings(){
   const temp=appSettingsFile+'.tmp';
   try {fs.writeFileSync(temp,JSON.stringify(appSettings,null,2),{mode:0o600});fs.renameSync(temp,appSettingsFile);}
@@ -536,7 +537,29 @@ function updateTheme(theme) {
   publishTheme(selectedTheme);
   return selectedTheme;
 }
+import { latest, downloadRelease } from './lib/release-update';
 function registerIpc() {
+  let updating=false;
+  ipcMain.handle('koko:check-update',async event=>{
+    if(!checkWorkspaceSender(event)||updating)throw Error('현재 업데이트할 수 없습니다.');
+    updating=true;
+    try{
+      const file=await latest(app.getVersion());
+      if(!file)return '현재 설치 가능한 새 버전이 없습니다.';
+      const mac=process.platform==='darwin';
+      const answer=await dialog.showMessageBox({type:'question',buttons:['취소','다운로드 및 열기'],cancelId:0,defaultId:0,
+        message:'KOKO '+file.tag+(file.preview?' (사전 릴리즈)':''),
+        detail:mac?'다운로드 후 코코가 종료됩니다. 열린 DMG에서 KOKO를 응용 프로그램 폴더로 옮겨 교체하세요.':'다운로드 후 코코가 종료됩니다. 설치 마법사를 진행하세요.'});
+      if(answer.response!==1)return '업데이트를 취소했습니다.';
+      if(!app.isPackaged||uploadSession.running)throw Error('설치된 앱에서 업로드 완료 후 시도하세요.');
+      const target=await downloadRelease(file,app.getPath('temp'));
+      if(uploadSession.running)throw Error('업로드 완료 후 다시 시도하세요.');
+      const error=await shell.openPath(target);
+      if(error)throw Error(error);
+      app.quit();
+      return '설치 파일을 열었습니다.';
+    }finally{updating=false}
+  });
   ipcMain.on('koko:pet-render-ready', (event) => {
     if (petWindow && !petWindow.isDestroyed() && event.sender === petWindow.webContents) {
       petReactReady = true;
@@ -556,13 +579,12 @@ function registerIpc() {
   ipcMain.handle('koko:get-app-mode', () => ({ demoMode: DEMO_MODE, canUseBackend: !DEMO_MODE, notificationPreview: DEMO_MODE && process.argv.includes('--koko-notification-preview') }));
   ipcMain.handle('koko:app-settings-get',(event)=>{
     if(!checkWorkspaceSender(event)&&event.sender!==petWindow?.webContents)throw new Error('허용되지 않은 요청입니다.');
-    if(process.platform==='win32'&&app.isPackaged)appSettings.startAtLogin=app.getLoginItemSettings().openAtLogin;
-    return {...appSettings,version:app.getVersion(),canStartAtLogin:process.platform==='win32'&&app.isPackaged};
+    if(supportsLogin(app,process.platform))appSettings.startAtLogin=loginEnabled(app,process.platform);
+    return {...appSettings,version:app.getVersion(),canStartAtLogin:supportsLogin(app,process.platform)};
   });
   ipcMain.handle('koko:app-settings-set',(event,patch:Partial<KokoAppSettings>)=>{
     if(!checkWorkspaceSender(event))throw new Error('허용되지 않은 요청입니다.');
     if(!patch||typeof patch!=='object'||Array.isArray(patch))throw new Error('잘못된 설정 값입니다.');
-    if('startAtLogin' in patch && (process.platform!=='win32'||!app.isPackaged))throw new Error('Windows 설치 버전에서만 자동 실행을 설정할 수 있습니다.');
     const allowed=new Set(['popupEnabled','soundEnabled','soundVolume','focusEnabled','quietHoursEnabled','quietStart','quietEnd','startAtLogin','closeBehavior','petScale']);
     if(Object.keys(patch).some(k=>!allowed.has(k)))throw new Error('허용되지 않은 설정입니다.');
     for(const [k,v] of Object.entries(patch)){
@@ -574,8 +596,7 @@ function registerIpc() {
     }
     const next=cleanAppSettings({...appSettings,...patch});
     if('startAtLogin' in patch){
-      app.setLoginItemSettings({openAtLogin:next.startAtLogin});
-      if(app.getLoginItemSettings().openAtLogin!==next.startAtLogin)throw Error('Windows 시작 앱 설정을 확인해 주세요.');
+      changeLogin(app,process.platform,next.startAtLogin);
     }
     appSettings=next;saveAppSettings();
     if('petScale' in patch)resizePetWindow(next.petScale);
@@ -583,7 +604,7 @@ function registerIpc() {
       activePetNotice=null;petNoticeQueue.length=0;
       if(petWindow&&!petWindow.isDestroyed())petWindow.webContents.send('koko:pet-notification-clear');
     }
-    return {...appSettings,version:app.getVersion(),canStartAtLogin:process.platform==='win32'&&app.isPackaged};
+    return {...appSettings,version:app.getVersion(),canStartAtLogin:supportsLogin(app,process.platform)};
   });
 
   ipcMain.handle('koko:open-entry', async (event) => {
@@ -925,6 +946,25 @@ function registerIpc() {
     if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('실제 로그인이 필요합니다.');
     await auth.fetchUser();return deviceService().getDocument(documentId);
   });
+  ipcMain.handle('koko:remove-record',async(event,kind,id)=>{
+    if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('로그인이 필요합니다.');
+    requireUuid(id,'ID');
+    const scope=accountScope();
+    await auth.fetchUser();
+    if(scope!==accountScope())throw Error('계정이 변경되었습니다.');
+    const service=deviceService();
+    if(kind==='document'){
+      if(uploadSession.running)throw Error('업로드 완료 후 다시 시도하세요.');
+      await service.deleteDocument(id);
+      const result:any=uploadSession.result;
+      for(const key of ['successful','uploadErrors'])if(result?.[key])result[key]=result[key].filter(row=>(row.document_id||row.id)!==id);
+    }else if(kind==='notice'){
+      await service.json('DELETE','/api/v1/notifications/'+id);
+      const index=petNoticeQueue.findIndex(n=>n.id===id);
+      if(index>=0)petNoticeQueue.splice(index,1);
+      if(activePetNotice===id){activePetNotice=null;petWindow?.webContents.send('koko:pet-notification-clear');pumpPetNotice();}
+    }else throw Error('잘못된 삭제 대상');
+  });
   ipcMain.handle('koko:workspace-retry-document', async (event, input)=>{
     if(!checkWorkspaceSender(event)||DEMO_MODE||!auth?.user)throw Error('실제 로그인이 필요합니다.');
     const documentId=input?.documentId,folderId=input?.folderId||latestFolderId||restoreLastFolderId();
@@ -1041,7 +1081,7 @@ else {
     configFile = path.join(userData, 'koko-api-config.json');
     appSettingsFile = path.join(userData, 'koko-ui-settings.json');
     loadAppSettings();
-    if(process.platform==='win32'&&app.isPackaged)appSettings.startAtLogin=app.getLoginItemSettings().openAtLogin;
+    if(supportsLogin(app,process.platform))appSettings.startAtLogin=loginEnabled(app,process.platform);
     historyFile = path.join(userData, 'koko-onboarding-ui.json');
     folderRegistryPath = path.join(userData, 'koko-folders.json');
     try { hasAuthenticatedBefore = JSON.parse(fs.readFileSync(historyFile, 'utf8')).hasAuthenticatedBefore === true; }

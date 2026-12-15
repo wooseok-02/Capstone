@@ -76,3 +76,34 @@
 .server-tree summary {padding:12px 4px;cursor:pointer;font-weight:650;overflow-wrap:anywhere}
 .server-tree summary:hover {background:#80b8a61f}
 .folder-hero .actions,.folder-empty .actions{display:flex;gap:10px;flex-wrap:wrap}
+
+.k75 .bar,.k75 .line,.k75 .totals{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.k75 .bar{margin:12px 0}
+.k75 .totals>div{flex:1;text-align:center;border-right:1px solid #7694aa55}
+.k75 .totals strong{display:block;font-size:25px}
+.k75 .fold,.k75 .totals{padding:12px 18px;margin:14px 0}
+.k75 .grow{flex:1;min-width:100px;overflow-wrap:anywhere;text-align:left;font-weight:600}
+.k75 button.grow,.k75 aside button{background:transparent;color:inherit;border:0;text-align:left;padding:7px}
+.k75 .grow small{display:block;opacity:.8;margin-top:5px}
+.k75 .line{border-top:1px solid #7995ae55;padding:10px;min-height:52px}
+.k75 .line[data-picked=true],.k75 aside button[aria-pressed=true]{background:#419eed33;border-radius:7px}
+.k75 input[type=checkbox]{width:18px;height:18px;vertical-align:middle;accent-color:#2582db}
+.k75{--control-bg:#fff;--control-border:#b5c9da;--placeholder:#586f84}
+:root[data-theme="dark"] .k75{--control-bg:#192e45;--control-border:#56738f;--placeholder:#b1c1d7}
+.k75 input:not([type]),.k75 select,.k75 dialog{background:var(--control-bg);color:var(--ink);border:1px solid var(--control-border);padding:10px 15px;border-radius:8px}
+.k75 select option{background:var(--control-bg);color:var(--ink)}
+.k75 input::placeholder{color:var(--placeholder);opacity:1}
+.k75 :is(input,select):focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.k75 input:not([type]){width:min(100%,410px)}
+.k75 .danger{background:#aa363f;color:white;border:0;border-radius:7px;padding:9px 15px;margin-left:auto}
+.k75 button:disabled{opacity:.48}
+.k75 dialog{max-width:min(440px,90vw);padding:24px}
+.k75 dialog::backdrop{background:#02091599}
+.k75 .manager{display:grid;grid-template-columns:minmax(160px,22%) minmax(0,1fr);gap:16px}
+.k75 aside button{display:block;width:100%;overflow-wrap:anywhere}
+.k75 [data-status="분석 완료"],.k75 [data-status="유사"]{color:#50bb95}
+.k75 [data-status="실패"],.k75 [data-status="충돌"]{color:#ef7676}
+.k75 span[data-status]{border:1px solid currentColor;padding:3px 10px;border-radius:12px;font-size:12px}
+.k75 .result-row{overflow-wrap:anywhere;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.k75 .result-row>span{flex:1;min-width:120px}
+@media(max-width:970px){.k75 .manager{display:block}}

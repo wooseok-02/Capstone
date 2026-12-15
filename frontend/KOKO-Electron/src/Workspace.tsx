@@ -10,13 +10,13 @@ import {HomePage,ManagePage,FolderPage,ProgressPage,ResultPage,NotificationHisto
 
 const navigation:{page:Page;label:string;icon:string}[]=[
   {page:'home',label:'작업실',icon:'⌂'},
-  {page:'related',label:'관련 기록',icon:'↗'},
+  {page:'history',label:'관련 기록·알림',icon:'↗'},
   {page:'search',label:'기록 검색',icon:'⌕'},
   {page:'folders',label:'폴더 업로드',icon:'▱'},
   {page:'result',label:'문서 처리 결과',icon:'✓'},
-  {page:'history',label:'알림 내역',icon:'🔔'},
+
 ];
-const titles:Record<Page,string>={manage:'폴더 관리',home:'작업실',related:'관련 기록',search:'기록 검색',folders:'폴더 업로드',progress:'파일 업로드',result:'처리 결과',history:'알림 내역',detail:'알림 상세',settings:'설정'};
+const titles:Record<Page,string>={manage:'폴더 관리',home:'작업실',related:'관련 기록',search:'기록 검색',folders:'폴더 업로드',progress:'파일 업로드',result:'문서 처리 결과',history:'관련 기록·알림',detail:'알림 상세',settings:'설정'};
 /** The workspace is 100% React-controlled: no legacy controller, imperative
  * DOM creation, or untyped renderer globals. All dynamic lists render from state. */
 export default function Workspace(){
@@ -40,7 +40,7 @@ export default function Workspace(){
         <div className="s-label">나의 기록 공간 <span>⌄</span></div>
         {(w.session.running||w.session.result||w.session.error)&&<button className="resume-upload" onClick={()=>w.navigate(w.session.running?'progress':'result')}>↻ {w.session.running?'진행 중인 업로드 보기':'전체 처리 결과 보기'}</button>}
         <button className="sidebar-search" onClick={()=>w.navigate('search')}>⌕ 기록 찾아보기 <kbd>Ctrl K</kbd></button>
-        <div className="nav-head">WORKSPACE</div><nav aria-label="작업실 메뉴">{navigation.map(n=><button key={n.page} type="button" className={'nav-item'+((w.page===n.page||(w.page==='detail'&&n.page==='history'))?' active':'')} onClick={()=>w.navigate(n.page)}>
+        <div className="nav-head">WORKSPACE</div><nav aria-label="작업실 메뉴">{navigation.map(n=><button key={n.page} type="button" className={'nav-item'+((w.page===n.page||(['detail','manage'].includes(w.page)&&n.page===(w.page==='detail'?'history':'result')))?' active':'')} onClick={()=>w.navigate(n.page)}>
           <span className="nav-icon">{n.page==='history'?<img src={bell} className="koko-bell bell-nav" alt=""/>:n.icon}</span>{n.label}{n.page==='history'&&w.unread>0&&<span className="count-pill unread-badge">{w.unread}</span>}
         </button>)}</nav>
         <ConnectedFolders folders={w.overview?.folders??[]} loading={w.initializing} error={w.overviewError} selectedName={w.scan?.tree.name}/>

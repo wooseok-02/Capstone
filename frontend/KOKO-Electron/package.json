@@ -1,9 +1,9 @@
 {
   "name": "koko-desktop-pet",
   "productName": "코코 KOKO",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "private": true,
-  "description": "KOKO consolidated v0.7.4: Electron, React 18, TypeScript, cloud document workflows and UI enhancements",
+  "description": "KOKO consolidated v0.7.5: Electron, React 18, TypeScript, cloud document workflows and UI enhancements",
   "main": "main.js",
   "scripts": {
     "build:electron": "tsc -p tsconfig.electron.json && node scripts/install-electron-runtime.cjs",
@@ -17,7 +17,7 @@
     "start": "npm run build && electron .",
     "demo": "npm run build && electron . --koko-ui-demo",
     "dist:win": "npm run build && electron-builder --win nsis",
-    "dist:mac": "npm run build && electron-builder --mac dmg",
+    "dist:mac": "npm run build && electron-builder --mac dmg --universal --config.productName=KOKO --config.mac.identity=null --config.afterPack=./scripts/mac-adhoc.cjs --publish never",
     "typecheck:core": "tsc -p tsconfig.core-strict.json --noEmit",
     "demo:notifications": "npm run build && electron . --koko-ui-demo --koko-notification-preview"
   },
@@ -45,6 +45,7 @@
       "assets/**/*",
       "package.json"
     ],
+    "dmg": {"artifactName":"KOKO-${version}-universal.${ext}"},
     "win": {
       "target": "nsis",
       "icon": "assets/koko-icon.ico"
