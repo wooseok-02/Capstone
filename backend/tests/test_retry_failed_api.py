@@ -20,6 +20,7 @@ class RetryFailedApiTest(NotificationDatabaseFixture):
         self.enterContext(patch.dict(app.dependency_overrides, {get_settings: lambda: self.settings}))
         self.enterContext(patch("backend.app.core.auth.connect", self._connect))
         self.enterContext(patch("backend.app.routers.folders.connect", self._connect))
+        self.enterContext(patch("backend.app.services.document_service.connect", self._connect))
         # AI를 호출하지 않고 어떤 버전을 어떤 순서로 처리하려는지만 확인한다.
         self.processed = self.enterContext(patch("backend.app.services.document_service.process_version"))
         self.client = self.enterContext(TestClient(app))
@@ -129,9 +130,45 @@ class RetryFailedApiTest(NotificationDatabaseFixture):
         self.assertEqual(self._processed_ids(), [])
 
     def test_continues_after_one_version_raises(self):
-        self._version("a.md", "processing_failed")
-        self._version("b.md", "processing_failed")
+        first = self._version("a.md", "processing_failed")
+        second = self._version("b.md", "processing_failed")
         self.processed.side_effect = [RuntimeError("DB 연결 실패"), None]
+        with self.assertLogs("backend.app.services.document_service", "ERROR") as logs:
+            self._retry()
+        self.assertEqual(self._processed_ids(), [first, second])
+        self.assertIn(str(first), logs.records[0].getMessage())
+        self.assertEqual(self._row(first), {"status": "processing_failed", "error_code": "PROCESSING_ERROR"})
+        self.assertEqual(self._row(second), {"status": "processing", "error_code": None})
+
+    def test_continues_when_failure_status_cannot_be_saved(self):
+        first = self._version("a.md", "processing_failed")
+        second = self._version("b.md", "processing_failed")
+        third = self._version("c.md", "processing_failed")
+        self.processed.side_effect = [RuntimeError("등록 실패"), None, None]
+        with patch("backend.app.services.document_service._mark_failed", side_effect=RuntimeError("저장 실패")):
+            with self.assertLogs("backend.app.services.document_service", "ERROR") as logs:
+                self._retry()
+        self.assertEqual(self._processed_ids(), [first, second, third])
+        self.assertEqual(len(logs.records), 2)
+        for record in logs.records:
+            self.assertIn(str(first), record.getMessage())
+        self.assertIn("저장 실패", logs.output[1])
+
+    def test_enqueue_failure_preserves_completed_and_deleted_versions(self):
+        completed = self._version("a.md", "processing_failed")
+        deleted = self._version("b.md", "processing_failed")
+
+        def fail_after_state_change(settings, version_id):
+            if version_id == completed:
+                self.db.execute("UPDATE document_versions SET status = 'ready' WHERE document_version_id = %s",
+                                (version_id,))
+            else:
+                self.db.execute("DELETE FROM document_versions WHERE document_version_id = %s", (version_id,))
+            raise RuntimeError("등록 실패")
+
+        self.processed.side_effect = fail_after_state_change
         with self.assertLogs("backend.app.services.document_service", "ERROR"):
             self._retry()
-        self.assertEqual(len(self._processed_ids()), 2)
+        self.assertEqual(self._processed_ids(), [completed, deleted])
+        self.assertEqual(self._row(completed), {"status": "ready", "error_code": None})
+        self.assertIsNone(self._row(deleted))
