@@ -8,7 +8,7 @@ from psycopg.rows import dict_row
 from pydantic import ValidationError
 
 from backend.app.models.notification import NotificationCreate, RelatedDocumentResult
-from backend.app.services.notification_service import create_notification
+from backend.app.services.notification_service import create_notification, delete_notification
 
 
 def mock_ai_result(related_version):
@@ -79,6 +79,45 @@ class NotificationDatabaseFixture(unittest.TestCase):
 
 
 class NotificationServiceTest(NotificationDatabaseFixture):
+    def test_delete_cascades_only_to_target_items_and_preserves_document_data(self):
+        device_id = self._create_device(self.user_id)
+        other_version = self._create_version(self.folder_id, "다른 기록.md")
+        first = self._sample_result().related_documents[0]
+        second = first.model_copy(update={"related_document_version_id": other_version})
+        target = create_notification(self.db, self.user_id, self._sample_result(related_documents=[first, second]))
+        other = create_notification(self.db, self.user_id, self._sample_result(source_document_version_id=other_version))
+        other_items = self._items(other)
+        self.assertEqual(len(self._items(target)), 2)
+        self.assertEqual(len(other_items), 1)
+        self.db.execute("""
+            INSERT INTO chunks (document_version_id, user_id, chunk_index, chunk_text, embedding)
+            VALUES (%s, %s, 0, '테스트 구절', '[0.1,0.2,0.3]')
+            """, (self.source_version, self.user_id))
+        self.db.execute("""
+            INSERT INTO document_locations (document_id, device_id, local_path)
+            SELECT document_id, %s, 'C:/notes/test.md' FROM document_versions WHERE document_version_id = %s
+            """, (device_id, self.source_version))
+
+        def document_data():
+            return self.db.execute("""
+                SELECT to_jsonb(f) AS folder, to_jsonb(d) AS document, to_jsonb(v) AS version,
+                       to_jsonb(c) AS chunk, to_jsonb(l) AS location
+                FROM folders f JOIN documents d USING (folder_id)
+                JOIN document_versions v USING (document_id)
+                LEFT JOIN chunks c USING (document_version_id)
+                LEFT JOIN document_locations l USING (document_id)
+                WHERE f.folder_id = %s ORDER BY v.document_version_id
+                """, (self.folder_id,)).fetchall()
+
+        before = document_data()
+        self.assertEqual(len(before), 3)
+        delete_notification(self.db, self.user_id, target)
+
+        self.assertEqual([row["notification_id"] for row in self._notifications()], [other])
+        self.assertEqual(self._items(target), [])
+        self.assertEqual(self._items(other), other_items)
+        self.assertEqual(document_data(), before)
+
     def test_saves_notification_with_multiple_related_documents_and_reporting_device(self):
         device_id = self._create_device(self.user_id)
         another_version = self._create_version(self.folder_id, "시험 노트.md")

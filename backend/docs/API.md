@@ -67,6 +67,7 @@
 | 알림 목록 조회 | `GET` | `/api/v1/notifications` | `200` |
 | 알림 상세 조회 | `GET` | `/api/v1/notifications/{notification_id}` | `200` |
 | 알림 읽음 처리 | `PATCH` | `/api/v1/notifications/{notification_id}/read` | `200` |
+| 알림 삭제 | `DELETE` | `/api/v1/notifications/{notification_id}` | `204` |
 
 ## 로그인
 
@@ -802,6 +803,18 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 ```json
 { "notification_id": "4c8a1e2b-6d3f-4a7c-9b5e-0f1d2c3b4a59", "is_read": true }
 ```
+
+### 알림 삭제
+
+`DELETE /api/v1/notifications/{notification_id}`
+
+Bearer Access Token으로 인증하고 경로에 알림 ID(UUID)를 넣습니다. 요청 본문은 없습니다. 여러 알림을 선택하면 ID마다 한 건씩 요청합니다.
+
+응답 `204 No Content` (본문 없음)
+
+- 내 계정의 알림 한 건과 연결된 알림 항목을 영구 삭제합니다. 문서, 버전, 청크, 임베딩, 파일 위치와 원본 파일은 유지됩니다.
+- 모든 기기에서 다음 조회부터 해당 알림이 목록과 전체 개수에서 빠집니다. 읽지 않은 알림을 삭제하면 읽지 않은 개수도 줄어듭니다.
+- 인증 실패는 `401`, 존재하지 않거나 이미 삭제했거나 다른 회원 소유인 알림은 `404`, 잘못된 UUID 형식은 `422`입니다.
 
 ## 백엔드 ↔ AI 서버
 
