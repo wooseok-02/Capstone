@@ -369,7 +369,14 @@ def retry_failed_documents(db, settings: Settings, user_id: int, folder_id: UUID
 def process_versions(settings: Settings, document_version_ids: list[UUID]) -> None:
     """전체 재시도한 버전을 AI 대기열에 차례로 넣는다."""
     for document_version_id in document_version_ids:
-        process_version(settings, document_version_id)
+        try:
+            process_version(settings, document_version_id)
+        except Exception:
+            logger.exception("document enqueue failed: version=%s", document_version_id)
+            try:
+                _mark_failed(settings, document_version_id, "PROCESSING_ERROR")
+            except Exception:
+                logger.exception("document failure status update failed: version=%s", document_version_id)
 
 
 def get_document_detail(db, user_id: int, document_id: UUID) -> dict:
