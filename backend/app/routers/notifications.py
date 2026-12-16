@@ -54,3 +54,14 @@ def get_notification(notification_id: UUID, user_id: CurrentUserId, settings: Se
 def mark_notification_read(notification_id: UUID, user_id: CurrentUserId, settings: SettingsDependency):
     with connect(settings) as db:
         return notification_service.mark_notification_read(db, user_id, notification_id)
+
+
+@router.delete(
+    "/{notification_id}", status_code=204, response_class=Response,
+    summary="내 알림 삭제",
+    description="내 알림 한 건과 연결된 알림 항목을 영구 삭제합니다. 기준 문서와 관련 문서는 유지됩니다.",
+)
+def delete_notification(notification_id: UUID, user_id: CurrentUserId, settings: SettingsDependency):
+    with connect(settings) as db:
+        notification_service.delete_notification(db, user_id, notification_id)
+    return Response(status_code=204, headers=NO_STORE)

@@ -121,6 +121,15 @@ def get_notification(db, user_id: int, notification_id: UUID) -> dict:
     return notification
 
 
+def delete_notification(db, user_id: int, notification_id: UUID) -> None:
+    result = db.execute("""
+        DELETE FROM notifications
+        WHERE user_id = %s AND notification_id = %s
+        """, (user_id, notification_id))
+    if result.rowcount == 0:
+        raise HTTPException(404, "알림을 찾을 수 없습니다.")
+
+
 def mark_notification_read(db, user_id: int, notification_id: UUID) -> dict:
     notification = db.execute(f"""
         UPDATE notifications n SET is_read = TRUE

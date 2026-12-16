@@ -177,6 +177,36 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual(self.client.patch(f"{path}/read", headers=other_headers).status_code, 404)
         self.assertFalse(self._notifications()[0]["is_read"])
 
+    def test_deletes_individually_and_updates_list_detail_and_counts(self):
+        unread_id = self._save()
+        read_id = self._save(source_document_version_id=self._create_version(self.folder_id, "두 번째.md"))
+        read_path = f"{NOTIFICATIONS}/{read_id}"
+        self.assertEqual(self.client.patch(f"{read_path}/read", headers=self.headers).status_code, 200)
+        before = self._list()
+        self.assertEqual((before["total_count"], before["unread_count"]), (2, 1))
+
+        for target, remaining in [(read_id, [str(unread_id)]), (unread_id, [])]:
+            path = f"{NOTIFICATIONS}/{target}"
+            response = self.client.delete(path, headers=self.headers)
+            self.assertEqual(response.status_code, 204, response.text)
+            self.assertEqual(response.content, b"")
+            self.assertEqual(response.headers["Cache-Control"], "no-store")
+            self.assertEqual(self.client.get(path, headers=self.headers).status_code, 404)
+            self.assertEqual(self.client.delete(path, headers=self.headers).status_code, 404)
+            data = self._list()
+            self.assertEqual([item["notification_id"] for item in data["notifications"]], remaining)
+            self.assertEqual((data["total_count"], data["unread_count"]), (len(remaining), len(remaining)))
+
+    def test_delete_rejects_missing_auth_other_owner_missing_id_and_invalid_uuid(self):
+        notification_id = self._save()
+        path = f"{NOTIFICATIONS}/{notification_id}"
+        other_headers = self._auth_headers(self._create_user())
+        self.assertEqual(self.client.delete(path).status_code, 401)
+        self.assertEqual(self.client.delete(path, headers=other_headers).status_code, 404)
+        self.assertEqual(self.client.delete(f"{NOTIFICATIONS}/{uuid4()}", headers=self.headers).status_code, 404)
+        self.assertEqual(self.client.delete(f"{NOTIFICATIONS}/invalid", headers=self.headers).status_code, 422)
+        self.assertEqual(self.client.get(path, headers=self.headers).status_code, 200)
+
     def test_openapi_list_query_parameters_do_not_include_device_id(self):
         parameters = app.openapi()["paths"][NOTIFICATIONS]["get"]["parameters"]
         self.assertEqual({parameter["name"] for parameter in parameters}, {"limit", "offset", "unread_only"})
