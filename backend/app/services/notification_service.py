@@ -91,7 +91,9 @@ def list_notifications(db, user_id: int, limit: int, offset: int, unread_only: b
 
 def get_notification(db, user_id: int, notification_id: UUID) -> dict:
     rows = db.execute("""
-        SELECT n.notification_id, n.source_device_id, n.created_at, n.is_read, n.title, n.bubble_message,
+        SELECT n.notification_id, reporting_device.device_id AS source_device_id,
+            n.created_at, n.is_read, n.title, n.bubble_message,
+            related_folder.user_id = n.user_id AS owns_related,
             jsonb_build_object(
                 'document_id', source_document.document_id,
                 'file_name', source_document.file_name, 'version', source_version.version_no
@@ -105,19 +107,41 @@ def get_notification(db, user_id: int, notification_id: UUID) -> dict:
                 'related_excerpt', item.related_excerpt
             ) AS related_document
         FROM notifications n
+        LEFT JOIN devices reporting_device
+            ON reporting_device.device_id = n.source_device_id AND reporting_device.user_id = n.user_id
         JOIN document_versions source_version ON source_version.document_version_id = n.source_document_version_id
         JOIN documents source_document ON source_document.document_id = source_version.document_id
+        JOIN folders source_folder ON source_folder.folder_id = source_document.folder_id
         JOIN notification_items item ON item.notification_id = n.notification_id
         JOIN document_versions related_version ON related_version.document_version_id = item.related_document_version_id
         JOIN documents related_document ON related_document.document_id = related_version.document_id
-        WHERE n.user_id = %s AND n.notification_id = %s
+        JOIN folders related_folder ON related_folder.folder_id = related_document.folder_id
+        WHERE n.user_id = %s AND n.notification_id = %s AND source_folder.user_id = n.user_id
         ORDER BY item.notification_item_id
         """, (user_id, notification_id)).fetchall()
-    if not rows:
+    # 다른 회원의 문서가 하나라도 섞이면 알림의 제목과 연결 이유까지 함께 숨긴다.
+    if not rows or not all(row["owns_related"] for row in rows):
         raise HTTPException(404, "알림을 찾을 수 없습니다.")
     notification = rows[0].copy()
+    notification.pop("owns_related")
     notification.pop("related_document")
     notification["related_documents"] = [row["related_document"] for row in rows]
+
+    documents = [notification["source_document"], *notification["related_documents"]]
+    # JSONB의 문서 ID는 문자열이므로 위치 쿼리의 UUID와 같은 타입으로 맞춘다.
+    locations = {UUID(doc["document_id"]): [] for doc in documents}
+    for location in db.execute("""
+        SELECT l.document_id, d.device_id, d.device_name, l.local_path, l.version_no AS version
+        FROM document_locations l
+        JOIN devices d ON d.device_id = l.device_id
+        JOIN documents doc ON doc.document_id = l.document_id
+        JOIN folders f ON f.folder_id = doc.folder_id
+        WHERE l.document_id = ANY(%s) AND f.user_id = %s AND d.user_id = %s
+        ORDER BY d.device_name ASC, d.device_id ASC
+        """, (list(locations), user_id, user_id)):
+        locations[location.pop("document_id")].append(location)
+    for doc in documents:
+        doc["locations"] = locations[UUID(doc["document_id"])]
     return notification
 
 
