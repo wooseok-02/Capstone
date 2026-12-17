@@ -106,8 +106,8 @@ Docker를 쓰면 PostgreSQL 설치와 스키마 실행이 자동으로 처리됩
 | 서비스명 | Knowledge Pet (2026-2 캡스톤디자인) |
 | 클라이언트 | Electron 데스크톱 앱 |
 | 로컬 Base URL | `http://localhost:8000` |
-| 구현된 기능 | 소셜 로그인(Google · Naver · Kakao), Electron 로그인 연동, 토큰 갱신·로그아웃, 기기 등록, 폴더 등록·조회·연결 해제, 제외 폴더 설정, 재탐색 요청, 문서 업로드(R2 Presigned URL), AI 분석 연동, 의미 기반 검색, 기기별 문서 경로, 다운로드 |
-| 연동 상태 | 원본 저장은 Cloudflare R2, 문서 분석은 Modal AI 서버(`/upload`). AI가 청크를 DB에 직접 저장하고 관련 문서 알림을 응답으로 주면 백엔드가 청크 수 확인 후 알림을 저장(새 형식은 AI 서버와 통합 테스트 전). 검색은 AI 서버에 검색어 임베딩 API가 추가되면 사용 가능 |
+| 구현된 기능 | 소셜 로그인(Google · Naver · Kakao), Electron 로그인 연동, 토큰 갱신·로그아웃, 기기 등록, 폴더 등록·조회·연결 해제, 제외 폴더 설정, 재탐색 요청, 문서 업로드(R2 Presigned URL), AI 분석 연동, AI 기록 검색·입력 중 제안·최근 검색어, 기기별 문서 경로, 다운로드 |
+| 연동 상태 | 원본 저장은 Cloudflare R2, 문서 분석은 Modal AI 서버(`/upload`). AI가 청크를 DB에 직접 저장하고 관련 문서 알림을 응답으로 주면 백엔드가 청크 수 확인 후 알림을 저장(새 형식은 AI 서버와 통합 테스트 전). 검색은 AI 서버(`/search`)가 검색·근거·추천 이유를 한 번에 돌려주면 백엔드가 다시 확인해 전달(AI `/search`는 구현 전) |
 
 ---
 
@@ -161,7 +161,10 @@ Docker를 쓰면 PostgreSQL 설치와 스키마 실행이 자동으로 처리됩
 | `POST /api/v1/documents` | 파일을 문서로 등록하고 R2 업로드 URL을 발급합니다. 같은 파일을 다시 보내면 기존 버전을 돌려줍니다. |
 | `POST /api/v1/documents/{document_id}/upload-complete` | R2 업로드를 확인하고 AI 분석을 시작합니다. |
 | `GET /api/v1/documents/{document_id}` | 문서와 버전별 상태(분석 진행 상황)를 조회합니다. |
-| `POST /api/v1/search` | 검색어와 의미가 가까운 청크를 찾습니다. |
+| `POST /api/v1/search` | AI에 검색을 맡기고, 결과를 내 문서·범위·최신 버전 기준으로 다시 확인해 근거 원문과 추천 이유를 돌려줍니다. |
+| `GET /api/v1/search/suggestions` | 입력 중인 문자열과 일치하는 폴더·디렉터리 이름과 문서 제목을 제안합니다. |
+| `GET`·`DELETE /api/v1/search/history` | 최근 검색어(최대 10개)를 조회하거나 모두 지웁니다. |
+| `DELETE /api/v1/search/history/{id}` | 검색 기록 한 건을 지웁니다. |
 | `GET`·`PUT /api/v1/documents/{document_id}/locations/{device_id}` | 기기별 문서 경로를 조회·갱신합니다. |
 | `POST /api/v1/documents/{document_id}/download-url` | 원본을 받을 R2 다운로드 URL을 발급합니다. |
 | `DELETE /api/v1/documents/{document_id}` | 문서와 버전·청크·경로, R2 원본을 모두 지웁니다. 파일 삭제·이동·이름 변경 시 호출합니다. |
@@ -201,6 +204,7 @@ compose 프로젝트 이름은 `knowledge-pet`으로 고정되어 있어, 컨테
   ```powershell
   Get-Content sql/001_initial.sql -Raw -Encoding utf8 | docker compose exec -T db psql -v ON_ERROR_STOP=1 -U pet -d knowledge_pet
   ```
+- **추가 테이블:** 덤프 이후 생긴 검색 기록 테이블(`search_history`)은 [DB_SCHEMA.md의 생성 SQL](docs/DB_SCHEMA.md#search_history-생성-sql)을 기존 DB에 한 번 실행합니다(다시 실행해도 안전).
 - **포트 충돌:** PC에 이미 PostgreSQL이 `5432`에서 실행 중이면 `db` 컨테이너가 켜지지 않습니다. 기존 PostgreSQL을 끄고 다시 실행하세요.
 - **코드 변경:** 코드를 고친 뒤에는 `docker compose up --build`로 이미지를 다시 만들어야 반영됩니다.
 
@@ -257,7 +261,8 @@ Copy-Item backend/.env.example backend/.env
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | R2 → Manage R2 API Tokens에서 **Object Read & Write**, 사용할 버킷 하나로 범위를 정해 만든 키 |
 | `R2_BUCKET` | 버킷 이름. 버킷은 **비공개**로 둡니다. |
 | `AI_PROCESS_URL` | AI 서버 주소 뒤에 `/upload`를 붙인 문서 처리 주소 (예: `https://<AI 서버>.modal.run/upload`). 주소는 AI 담당에게 받습니다 |
-| `AI_EMBED_URL` | 검색어 임베딩 주소. AI 서버에 아직 없어 비워 두면 검색만 `503`입니다 |
+| `AI_SEARCH_URL` | AI 서버 주소 뒤에 `/search`를 붙인 검색 주소. AI 서버에 아직 없어 비워 두면 검색만 `503`입니다 |
+| `AI_SEARCH_TIMEOUT_SECONDS` | 검색 시간 제한(초, 기본 30). 넘으면 `503`입니다 |
 | `AI_MODAL_KEY`, `AI_MODAL_SECRET` | AI 서버(Modal)의 프록시 인증 토큰 ID와 Secret. AI 담당이 Modal 대시보드에서 만든 Proxy Auth Token을 개인 메시지로 받습니다. 비어 있으면 AI를 호출하지 않고, 틀리면 문서가 `AI_HTTP_401`로 실패합니다 |
 
 AI 서버는 문서를 한 번에 하나씩 처리하므로, 백엔드도 분석 요청을 서버 안의 대기열에 넣고 하나씩 보냅니다. 파일을 많이 올리면 앞의 문서가 끝날 때까지 `processing`으로 기다립니다.

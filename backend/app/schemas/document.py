@@ -156,30 +156,3 @@ class LocationUpdateResponse(BaseModel):
     device_id: UUID = Field(description="기기 ID입니다.")
     status: str = Field(description="저장 결과입니다. 값은 `updated`입니다.")
 
-
-class SearchRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=2000, description="검색어입니다.")
-    top_k: int = Field(default=5, ge=1, le=50, description="돌려받을 결과 수입니다.")
-
-    @field_validator("query")
-    @classmethod
-    def check_query(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
-            raise ValueError("검색어를 입력하세요.")
-        return value
-
-
-class SearchResult(BaseModel):
-    document_id: UUID = Field(description="문서 ID입니다.")
-    folder_id: UUID = Field(description="폴더 ID입니다.")
-    file_name: str = Field(description="파일 이름입니다.")
-    relative_path: str = Field(description="폴더 루트 기준 경로입니다.")
-    version: int = Field(description="검색된 버전 번호입니다.")
-    chunk_id: UUID = Field(description="검색된 청크 ID입니다.")
-    snippet: str = Field(description="청크 발췌입니다.")
-    score: float = Field(description="코사인 유사도(1 - 코사인 거리)입니다. 클수록 가깝습니다.")
-
-
-class SearchResponse(BaseModel):
-    results: list[SearchResult] = Field(description="유사도 순 검색 결과입니다.")

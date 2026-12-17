@@ -26,7 +26,6 @@ mimetypes.add_type("text/markdown", ".md")
 # R2에 원본이 있는 상태. 다운로드와 재처리가 가능하다.
 OBJECT_STATUSES = ("uploaded", "processing", "ready", "processing_failed")
 SAFE_EXTENSION = re.compile(r"^\.[a-z0-9]{1,10}$")
-SNIPPET_LENGTH = 300
 
 
 def _object_key(user_id: int, document_id: UUID, version_no: int, file_name: str) -> str:
@@ -446,38 +445,3 @@ def update_location(db, user_id: int, document_id: UUID, device_id: UUID, body: 
             sha256 = EXCLUDED.sha256, last_verified_at = EXCLUDED.last_verified_at
         """, (document_id, device_id, body.local_path, body.version, body.sha256))
 
-
-def search(settings: Settings, user_id: int, query: str, top_k: int) -> list[dict]:
-    if not ai_client.embedding_configured(settings):
-        raise HTTPException(503, "검색 서버가 설정되지 않았습니다.")
-    try:
-        vector = ai_client.embed_query(settings, query)
-    except ai_client.AIError as error:
-        logger.warning("query embedding failed: code=%s", error.code)
-        raise HTTPException(502, "검색어를 분석하지 못했습니다.") from None
-    # TODO: 거리 함수는 미정이다. 현재 코사인 거리(<=>)를 쓰고 점수는 1 - 거리로 돌려준다.
-    # 내 폴더(연결 해제 제외), ready 상태의 최신 버전, 제외 경로 밖의 문서만 검색한다.
-    # 임베딩 모델은 하나로 고정해 쓰고, 모델을 바꾸면 전체를 다시 임베딩한다. 차원이 다른 청크만 비교에서 뺀다.
-    with connect(settings) as db:
-        return db.execute("""
-            SELECT d.document_id, d.folder_id, d.file_name, d.relative_path, v.version_no AS version,
-                   c.chunk_id, left(c.chunk_text, %s) AS snippet,
-                   1 - (c.embedding <=> %s::vector) AS score
-            FROM chunks c
-            JOIN document_versions v USING (document_version_id)
-            JOIN documents d USING (document_id)
-            JOIN folders f ON f.folder_id = d.folder_id
-            WHERE f.user_id = %s AND f.status = 'registered'
-              AND v.status = 'ready' AND vector_dims(c.embedding) = vector_dims(%s::vector)
-              AND v.version_no = (
-                  SELECT max(v2.version_no) FROM document_versions v2
-                  WHERE v2.document_id = d.document_id AND v2.status = 'ready'
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM folder_exclusions e
-                  WHERE e.folder_id = d.folder_id
-                    AND (d.relative_path = e.relative_path OR starts_with(d.relative_path, e.relative_path || '/'))
-              )
-            ORDER BY c.embedding <=> %s::vector
-            LIMIT %s
-            """, (SNIPPET_LENGTH, vector, user_id, vector, vector, top_k)).fetchall()

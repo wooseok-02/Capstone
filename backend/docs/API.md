@@ -58,12 +58,16 @@
 | 원본 업로드 | `PUT` | 응답의 `upload_url` (R2 직접) | `200` |
 | 업로드 완료 통지 | `POST` | `/api/v1/documents/{document_id}/upload-complete` | `200` |
 | 문서 상세 조회 | `GET` | `/api/v1/documents/{document_id}` | `200` |
-| 문서 검색 | `POST` | `/api/v1/search` | `200` |
 | 기기별 문서 경로 조회 | `GET` | `/api/v1/documents/{document_id}/locations/{device_id}` | `200` |
 | 기기별 문서 경로 갱신 | `PUT` | `/api/v1/documents/{document_id}/locations/{device_id}` | `200` |
 | 다운로드 URL | `POST` | `/api/v1/documents/{document_id}/download-url` | `200` |
 | 원본 다운로드 | `GET` | 응답의 `download_url` (R2 직접) | `200` |
 | 문서 삭제 | `DELETE` | `/api/v1/documents/{document_id}` | `204` |
+| 기록 검색 | `POST` | `/api/v1/search` | `200` |
+| 입력 중 폴더·문서 제목 제안 | `GET` | `/api/v1/search/suggestions` | `200` |
+| 최근 검색어 조회 | `GET` | `/api/v1/search/history` | `200` |
+| 검색 기록 전체 삭제 | `DELETE` | `/api/v1/search/history` | `204` |
+| 검색 기록 한 건 삭제 | `DELETE` | `/api/v1/search/history/{id}` | `204` |
 | 알림 목록 조회 | `GET` | `/api/v1/notifications` | `200` |
 | 알림 상세 조회 | `GET` | `/api/v1/notifications/{notification_id}` | `200` |
 | 알림 읽음 처리 | `PATCH` | `/api/v1/notifications/{notification_id}/read` | `200` |
@@ -586,45 +590,8 @@ R2 업로드·다운로드 URL은 응답으로만 주고 DB나 로그에 남기�
 | `AI_PROCESSING_FAILED` | AI가 `status: "failed"`만 보냄. 현재 AI 서버의 실패는 모두 이 값 (예: `.hwp` 미지원) |
 | `EXTRACTION_FAILED`, `DOWNLOAD_FAILED`, `EMBEDDING_API_ERROR`, `EMPTY_TEXT` | AI가 `error_code`를 보낸 경우 그대로 저장 (노션 설계의 후보 값) |
 | `AI_UNREACHABLE`, `AI_HTTP_<상태>` | AI 서버에 연결하지 못함, AI 서버가 200이 아닌 응답 |
-| `AI_INVALID_RESPONSE`, `AI_INVALID_CHUNKS`, `AI_INVALID_EMBEDDING`, `AI_VERSION_MISMATCH` | AI 응답 형식 검증 실패 |
+| `AI_INVALID_RESPONSE`, `AI_INVALID_CHUNKS`, `AI_VERSION_MISMATCH` | AI 응답 형식 검증 실패 |
 | `STORE_FAILED`, `PROCESSING_ERROR` | 백엔드에서 청크 저장 또는 처리 중 오류 |
-
-### 문서 검색
-
-`POST /api/v1/search`
-
-| 필드 | 타입 | 필수 | 설명 |
-| --- | --- | --- | --- |
-| `query` | string | O | 1~2000자 |
-| `top_k` | integer | | 1~50, 기본 5 |
-
-```json
-{ "query": "CPU가 여러 프로그램에 실행 시간을 나누어 준다.", "top_k": 5 }
-```
-
-응답 `200`
-
-```json
-{
-  "results": [
-    {
-      "document_id": "5d2e8c1a-...",
-      "folder_id": "9b1d2f64-...",
-      "file_name": "프로세스.md",
-      "relative_path": "study/운영체제/프로세스.md",
-      "version": 1,
-      "chunk_id": "7a6b5c4d-...",
-      "snippet": "운영체제는 CPU 시간을 배분한다.",
-      "score": 0.92
-    }
-  ]
-}
-```
-
-- 검색어를 AI 서버에서 벡터로 바꾼 뒤, **검색어 벡터와 차원이 같은** 청크에서 코사인 거리 순으로 찾습니다. `score`는 `1 - 코사인 거리`입니다. 임베딩 모델은 하나로 고정해 쓰며, 모델을 바꾸면 모든 문서를 다시 임베딩해야 합니다.
-- 검색 대상: 내 폴더(연결 해제 제외), 문서별 `ready`인 최신 버전, 제외 경로 밖의 문서. 제외 경로를 새로 추가하면 바로 검색에서 빠집니다.
-- `snippet`은 청크 앞 300자입니다. AI 서버 미설정 `503`, 검색어 변환 실패 `502`.
-- **현재 상태:** AI 서버에 검색어 임베딩 엔드포인트가 아직 없어 `AI_EMBED_URL`이 비어 있으므로 `503`을 반환합니다. 백엔드 쪽 검색 로직은 구현·테스트되어 있습니다.
 
 ### 기기별 문서 경로 조회
 
@@ -701,6 +668,116 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 - 이 문서가 기준인 알림은 함께 삭제되고, 관련 문서로 포함된 알림에서는 해당 항목만 삭제됩니다. 관련 항목이 하나도 남지 않은 알림은 조회되지 않습니다.
 - 분석 중(`processing`)인 문서를 지우면 AI가 저장한 청크도 함께 삭제되고, 알림은 저장하지 않습니다.
 - 삭제 후에도 이전에 발급된 `upload_url`(최대 30분)로 올리면 R2에 객체가 남을 수 있습니다. 삭제한 문서의 URL은 더 쓰지 않아야 합니다.
+
+## 검색
+
+검색 API는 AI 담당과 합의한 `search-openapi.yaml` 계약 초안을 따릅니다. 프론트는 백엔드만 호출하고, 백엔드는 검색 요청마다 AI `POST /search`를 한 번 호출합니다. AI가 검색어 임베딩, 검색, 근거 원문 선택, 추천 이유 작성을 모두 맡습니다.
+
+**검색 범위(`scope`)** 는 검색, 제안 API에서 같은 뜻입니다.
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `folder_id` | uuid | O | 내 등록 폴더 ID |
+| `directory` | string | | 등록 폴더 기준 상대 디렉터리. 구분자는 `/`(`\`는 `/`로 바뀜). **하위 폴더까지 포함**합니다. 생략하면 폴더 전체 |
+
+- `scope`를 생략하면 내 문서 전체를 검색합니다.
+- `directory`가 비었거나, 절대 경로(`/…`, `C:…`)이거나, `.`·`..`가 있으면 `422`입니다.
+- 내 등록 폴더가 아니거나(다른 계정, 연결 해제), `directory` 아래에 제외되지 않은 문서가 하나도 없으면 `404`입니다. 없는 디렉터리와 제외한 디렉터리는 구분하지 않습니다.
+
+### 기록 검색
+
+`POST /api/v1/search`
+
+| 필드 | 타입 | 필수 | 설명 |
+| --- | --- | --- | --- |
+| `query` | string | O | 앞뒤 공백을 지운 뒤 1~2000자 |
+| `scope` | object | | 위의 검색 범위 |
+
+```json
+{ "query": "예산 변화", "scope": { "folder_id": "22222222-...", "directory": "재무" } }
+```
+
+응답 `200` (관련도순, 최대 10개. 근거를 설명할 수 있는 문서가 없으면 빈 배열)
+
+```json
+{
+  "results": [
+    {
+      "document_id": "11111111-...",
+      "version": 1,
+      "file_name": "2026년재무.pdf",
+      "display_path": "캡스톤/재무/2026년재무.pdf",
+      "evidence_text": "2026년 예산은 전년 대비 10% 증가했다.",
+      "recommendation_reason": "전년 대비 예산이 얼마나 늘었는지 확인할 수 있어요."
+    }
+  ]
+}
+```
+
+처리 순서:
+
+1. 검색 범위를 검증합니다.
+2. AI에 검색어, 사용자 ID, 범위를 한 번 보냅니다. AI를 기다리는 동안 DB 연결은 잡지 않습니다.
+3. AI 결과를 다시 확인합니다. **내 등록 폴더의 문서이고, 범위 안이고, 제외 경로 밖이고, `version`이 그 문서의 최신 `ready` 버전**인 결과만 남기고 나머지는 뺍니다(같은 문서가 두 번 오면 앞의 것만). 빠진 결과가 있으면 개수만 로그에 남깁니다.
+4. `file_name`, `display_path`(등록 폴더 이름 + `/` + 폴더 기준 경로. 기기의 절대 경로가 아님)를 붙입니다.
+5. 최근 검색어를 갱신합니다. 결과가 0건이어도 기록합니다. 검색이 실패하면 기록하지 않습니다.
+
+- 원본 열기 여부는 앱의 기기별 파일 확인 기능으로 판단합니다. 다운로드는 [다운로드 URL 발급](#다운로드-url-발급)에 결과의 `version`을 보냅니다.
+
+| 상태 | 원인 |
+| --- | --- |
+| `401` | 로그인 세션이 없거나 유효하지 않음 |
+| `404` | 선택할 수 있는 폴더 범위가 아님 |
+| `422` | 검색어나 범위 형식 오류 |
+| `429` | AI 호출 제한. AI가 `Retry-After`를 보내면 그대로 전달 |
+| `502` | AI 응답이 계약과 다름(200인데 형식 오류, AI가 `401`·`404`·`422` 응답). Modal 인증값이나 계약을 확인해야 함 |
+| `503` | AI 미설정(`AI_SEARCH_URL`·Modal 토큰 없음), 연결 실패, 시간 초과(`AI_SEARCH_TIMEOUT_SECONDS`, 기본 30초), AI `5xx`. 부분 결과는 보내지 않음 |
+
+### 입력 중 폴더·문서 제목 제안
+
+`GET /api/v1/search/suggestions?q=재무&folder_id=...&directory=...`
+
+| 쿼리 | 필수 | 설명 |
+| --- | --- | --- |
+| `q` | O | 입력 중인 문자열. 앞뒤 공백을 지운 뒤 1~2000자 |
+| `folder_id` | | 이미 고른 범위의 폴더 |
+| `directory` | | 이미 고른 범위의 디렉터리. `folder_id` 없이 보내면 `422` |
+
+응답 `200`
+
+```json
+{
+  "suggestions": [
+    { "kind": "folder", "text": "재무팀", "scope": { "folder_id": "22222222-..." } },
+    { "kind": "folder", "text": "재무", "scope": { "folder_id": "22222222-...", "directory": "재무" } },
+    { "kind": "document", "text": "2026년재무.pdf" }
+  ]
+}
+```
+
+- 이름에 `q`가 **들어 있는**(대소문자 무시) 항목을 찾습니다. `%`, `_`도 글자 그대로 비교합니다. 문서 본문은 보지 않습니다.
+- 대상은 검색할 수 있는 것만입니다: 내 등록 폴더, 제외 경로 밖, `ready` 버전이 있는 문서. 디렉터리는 그런 문서의 경로에서 뽑습니다.
+- `kind: "folder"`: 범위가 없으면 등록 폴더 이름과 하위 디렉터리 이름을, 범위가 있으면 그 범위보다 **아래** 디렉터리만 돌려줍니다. `text`는 마지막 이름이고, 고르면 `scope`를 검색 범위로 씁니다. 폴더 전체면 `scope`에 `directory`가 없습니다. 최대 10개입니다.
+- `kind: "document"`: 범위 안의 문서 제목(파일 이름)입니다. 같은 제목은 한 번만 나옵니다. 고르면 `text`를 검색어로 씁니다. 최대 10개입니다.
+- 앞에서 일치하는 이름, 짧은 이름 순으로 정렬합니다. 일치하는 것이 없으면 빈 배열입니다.
+- 범위 오류는 [검색 범위](#검색)와 같이 `404`·`422`입니다.
+
+### 최근 검색어 조회
+
+`GET /api/v1/search/history`
+
+응답 `200` (최신순, 최대 10개. 같은 계정이면 모든 기기에서 같은 목록)
+
+```json
+{ "recent_searches": [ { "id": "44444444-...", "query": "예산 변화", "searched_at": "2026-12-16T06:00:00Z" } ] }
+```
+
+- 검색어는 개인정보일 수 있어 **사용자별 최근 10개만 저장**합니다. 검색할 때마다 오래된 것을 지웁니다. 같은 검색어는 한 행만 두고 시각만 최신으로 올립니다. 자동 만료는 없습니다.
+
+### 검색 기록 삭제
+
+- `DELETE /api/v1/search/history`: 내 검색 기록을 모두 지우고 `204`를 반환합니다.
+- `DELETE /api/v1/search/history/{id}`: 한 건을 지우고 `204`를 반환합니다. 내 계정에 없는 ID면 `404`, UUID 형식이 아니면 `422`입니다.
 
 ## 알림
 
@@ -885,15 +962,32 @@ AI는 원본을 받아 청킹·임베딩한 뒤 **청크를 DB에 직접 저장*
 | 처리 실패 형식 | `.hwp` (지원하지 않음, `AI_PROCESSING_FAILED`) |
 | 처리 시간 | 문서 1개 약 2~3초(대형 PDF 6~16초). 알림 생성(LLM) 시간은 아직 측정 전 |
 
-**검색어 임베딩** `POST {AI_EMBED_URL}` (형식 가정, 미확정. 현재 AI 서버에 없음)
+**기록 검색** `POST {AI_SEARCH_URL}` (Modal의 `/search`. AI 담당이 구현)
 
 ```json
-{ "text": "검색어" }
+{ "query": "예산 변화", "user_id": 7, "scope": { "folder_id": "22222222-...", "directory": "재무" } }
 ```
 
+`user_id`는 백엔드가 로그인 정보로 확인한 계정입니다. 범위는 백엔드가 검증한 뒤 보내며, 범위가 없으면 `scope`를 빼고 보냅니다. 시간 제한은 `AI_SEARCH_TIMEOUT_SECONDS`(기본 30초)입니다.
+
+응답 `200` (관련도순, 최대 10개)
+
 ```json
-{ "embedding": [0.01, -0.03] }
+{
+  "results": [
+    {
+      "document_id": "11111111-...",
+      "version": 1,
+      "evidence_text": "2026년 예산은 전년 대비 10% 증가했다.",
+      "recommendation_reason": "전년 대비 예산이 얼마나 늘었는지 확인할 수 있어요."
+    }
+  ]
+}
 ```
+
+- 백엔드는 `results`가 배열이고 10개 이하인지, 항목마다 `document_id`가 UUID, `version`이 1 이상 정수, `evidence_text`·`recommendation_reason`이 비어 있지 않은 문자열인지 확인합니다. 하나라도 어긋나면 결과 전체를 버리고 `502`를 반환합니다.
+- AI 상태 코드별 처리: `429` → `429`(`Retry-After` 전달), `5xx`·연결 실패·시간 초과 → `503`, 그 밖의 오류(`401`·`404`·`422`) → `502`.
+- AI는 청크를 검색할 때 연결 해제한 폴더, 제외 경로, 최신 `ready`가 아닌 버전을 빼야 합니다. 백엔드도 결과를 다시 확인해 빠뜨린 것을 걸러냅니다.
 
 ## DB 테이블
 
@@ -914,6 +1008,7 @@ AI는 원본을 받아 청킹·임베딩한 뒤 **청크를 DB에 직접 저장*
 | `document_locations` | 기기별 문서 경로 | PK `(document_id, device_id)` |
 | `chunks` | 청크 텍스트·벡터 | PK `chunk_id`, `(document_version_id, chunk_index)` 중복 불가, `embedding`은 차원 미고정 `vector` |
 | `notifications` | 알림 | PK `notification_id`, `user_id` → `users`, `source_document_version_id` → `document_versions`(중복 불가), `source_device_id` → `devices` |
+| `search_history` | 최근 검색어(사용자별 최근 10개) | PK `search_history_id`, `user_id` → `users`, `(user_id, query)` 중복 불가. 생성 SQL은 [DB_SCHEMA.md](DB_SCHEMA.md#search_history-생성-sql) |
 | `notification_items` | 알림별 관련 문서·관계 유형·연결 이유 | PK `notification_item_id`, `notification_id` → `notifications`, `related_document_version_id` → `document_versions`, 두 컬럼의 조합 중복 불가 |
 
 - `notification_items.relationship_type`은 기본값 없이 `NULL`을 허용하는 PostgreSQL ENUM입니다. 기존 DB에는 백엔드 업데이트 전에 [관계 유형 마이그레이션](../migrations/001_add_notification_relationship_type.sql)을 한 번 적용합니다.
@@ -929,9 +1024,11 @@ AI는 원본을 받아 청킹·임베딩한 뒤 **청크를 DB에 직접 저장*
 - PK 이름 규칙(`id` vs `테이블_id`)이 정해지면 컬럼 이름이 바뀔 수 있습니다.
 - 임베딩 후 새로 제외한 폴더는 검색에서 바로 빠지지만, 이미 올라간 R2 원본·청크는 지우지 않습니다. 삭제 정책은 팀 결정이 필요합니다.
 - 경로는 Unicode NFC로 맞춰 비교합니다. Windows 대소문자 구분 정책은 미정이며 현재는 대소문자를 구분합니다.
-- 백엔드 ↔ AI 동기/비동기 방식, 검색어 임베딩 형식, AI 서버 인증은 Modal 프록시 토큰으로 정했습니다. 문서 처리 엔드포인트는 `/upload`로 확인했습니다. 현재는 업로드 완료 응답 후 같은 서버의 메모리 대기열에서 AI를 호출하므로, 처리 중이거나 대기 중에 서버가 꺼지면 그 버전들이 `processing`에 남습니다(작업 큐 도입 시 해결).
+- 백엔드 ↔ AI 동기/비동기 방식, 검색 API 형식(`/search`), AI 서버 인증은 Modal 프록시 토큰으로 정했습니다. 문서 처리 엔드포인트는 `/upload`로 확인했습니다. 현재는 업로드 완료 응답 후 같은 서버의 메모리 대기열에서 AI를 호출하므로, 처리 중이거나 대기 중에 서버가 꺼지면 그 버전들이 `processing`에 남습니다(작업 큐 도입 시 해결).
 - URL 유효 시간(업로드·다운로드 1800초, AI용 600초)과 업로드 크기 제한(100MB)은 임시 기본값이며 환경 변수로 바꿀 수 있습니다.
 - 멱등성 기준(최신 버전과 해시·크기 비교)은 팀 확정 전입니다. 파일 삭제·이동·이름 변경은 다른 문서로 보고 기존 문서를 삭제합니다(`DELETE /documents/{document_id}`).
 - 지원 파일 형식은 미정입니다. 현재 백엔드는 형식을 제한하지 않아 `.hwp`도 등록·업로드되고 분석 단계에서 실패합니다. 지원 목록이 정해지면 등록 단계에서 거부합니다.
 - 임베딩 차원이 정해지면 `chunks.embedding`을 `vector(N)`으로 고정하고 검색 인덱스(HNSW 등)를 추가합니다. 지금은 인덱스 없이 전체 비교합니다. `document_versions.embedding_model`, `embedding_dim`은 새 AI 응답에 없어 채우지 않습니다. AI 모델을 바꾸면 기존 청크는 새 모델로 다시 분석해야 검색됩니다.
 - AI 처리 시간 초과(`AI_TIMEOUT_SECONDS`)는 알림 생성(LLM) 시간을 측정한 뒤 다시 정합니다.
+- 검색 시간 제한(`AI_SEARCH_TIMEOUT_SECONDS`, 30초)은 AI `/search`의 실제 응답 시간(LLM 이유 작성 포함)을 측정한 뒤 다시 정합니다.
+- AI 검색 계약에는 의미(임베딩) 검색만 적혀 있습니다. 고유명사·숫자처럼 글자 그대로 찾아야 하는 검색어를 위해 단어 검색을 섞을지는 AI 담당과 정합니다. 섞더라도 백엔드 ↔ AI 형식은 바뀌지 않습니다.

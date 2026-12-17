@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from .routers import auth, devices, documents, folders, notifications, users
+from .routers import auth, devices, documents, folders, notifications, search, users
 
 
 app = FastAPI(
@@ -12,5 +12,5 @@ app.include_router(users.router)
 app.include_router(devices.router)
 app.include_router(folders.router)
 app.include_router(documents.router)
-app.include_router(documents.search_router)
+app.include_router(search.router)
 app.include_router(notifications.router)

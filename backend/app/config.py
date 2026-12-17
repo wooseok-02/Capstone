@@ -32,11 +32,13 @@ class Settings:
     max_upload_bytes: int = 100 * 1024 * 1024
     # AI 서버. 값이 비어 있으면 업로드는 `uploaded`에서 멈추고 검색은 503을 반환한다.
     ai_process_url: str = ""
-    ai_embed_url: str = ""
+    ai_search_url: str = ""
     # AI 서버(Modal)의 프록시 인증 토큰. Modal 대시보드의 Proxy Auth Token ID·Secret이다.
     ai_modal_key: str = ""
     ai_modal_secret: str = ""
     ai_timeout_seconds: int = 300
+    # 검색은 사용자가 화면에서 기다리므로 문서 처리보다 짧게 끊는다. AI가 LLM으로 추천 이유를 만들어 느릴 수 있다.
+    ai_search_timeout_seconds: int = 30
 
 
 TEXT_SETTINGS = (
@@ -57,7 +59,7 @@ TEXT_SETTINGS = (
     "R2_BUCKET",
     "R2_REGION",
     "AI_PROCESS_URL",
-    "AI_EMBED_URL",
+    "AI_SEARCH_URL",
     "AI_MODAL_KEY",
     "AI_MODAL_SECRET",
 )
@@ -67,6 +69,7 @@ INT_SETTINGS = (
     "AI_DOWNLOAD_URL_EXPIRES",
     "MAX_UPLOAD_BYTES",
     "AI_TIMEOUT_SECONDS",
+    "AI_SEARCH_TIMEOUT_SECONDS",
 )
 
 

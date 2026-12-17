@@ -13,8 +13,6 @@ from ..schemas.document import (
     LocationResponse,
     LocationUpdateRequest,
     LocationUpdateResponse,
-    SearchRequest,
-    SearchResponse,
     UploadCompleteRequest,
     UploadCompleteResponse,
     VersionRequest,
@@ -27,7 +25,6 @@ def set_no_store(response: Response) -> None:
 
 
 router = APIRouter(prefix="/api/v1/documents", tags=["문서"], dependencies=[Depends(set_no_store)])
-search_router = APIRouter(prefix="/api/v1/search", tags=["검색"], dependencies=[Depends(set_no_store)])
 
 
 @router.post(
@@ -123,12 +120,3 @@ def put_location(document_id: UUID, device_id: UUID, body: LocationUpdateRequest
         document_service.update_location(db, user_id, document_id, device_id, body)
     return {"document_id": document_id, "device_id": device_id, "status": "updated"}
 
-
-@search_router.post(
-    "", response_model=SearchResponse,
-    summary="문서 검색",
-    description="검색어와 의미가 가까운 청크를 찾습니다. 내 폴더의 분석 완료된 최신 버전만 검색하고 제외 경로는 뺍니다.",
-    response_description="유사도 순 검색 결과입니다.",
-)
-def search(body: SearchRequest, user_id: CurrentUserId, settings: SettingsDependency):
-    return {"results": document_service.search(settings, user_id, body.query, body.top_k)}

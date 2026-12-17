@@ -1,5 +1,6 @@
 import unittest
 from unittest.mock import patch
+from uuid import UUID
 
 import httpx
 
@@ -8,6 +9,8 @@ from backend.app.core import ai_client
 
 
 VERSION_ID = "0e5c7a1b-4d2f-4b8e-9a3c-2f1e0d9c8b7a"
+DOCUMENT_ID = "11111111-1111-4111-8111-111111111111"
+FOLDER_ID = "22222222-2222-4222-8222-222222222222"
 
 
 def response(status_code, body):
@@ -21,7 +24,7 @@ class ProcessDocumentTest(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(
             database_url="", jwt_secret="ai-client-test-secret-with-more-than-32-bytes",
-            ai_process_url="https://ai.example.com/upload", ai_embed_url="https://ai.example.com/embed",
+            ai_process_url="https://ai.example.com/upload",
             ai_modal_key="test-key", ai_modal_secret="test-secret",
         )
         self.post = self.enterContext(patch("backend.app.core.ai_client.httpx.post"))
@@ -112,26 +115,85 @@ class ProcessDocumentTest(unittest.TestCase):
                     self.process()
 
 
-class EmbedQueryTest(unittest.TestCase):
+class SearchRecordsTest(unittest.TestCase):
     def setUp(self):
         self.settings = Settings(
             database_url="", jwt_secret="ai-client-test-secret-with-more-than-32-bytes",
-            ai_embed_url="https://ai.example.com/embed", ai_modal_key="test-key", ai_modal_secret="test-secret",
+            ai_search_url="https://ai.example.com/search", ai_modal_key="test-key", ai_modal_secret="test-secret",
+            ai_search_timeout_seconds=30,
         )
         self.post = self.enterContext(patch("backend.app.core.ai_client.httpx.post"))
 
-    def test_returns_pgvector_text(self):
-        self.post.return_value = response(200, {"embedding": [0.5, -1, 2]})
+    @staticmethod
+    def hit(**overrides):
+        return {
+            "document_id": DOCUMENT_ID, "version": 1,
+            "evidence_text": "2026년 예산은 전년 대비 10% 증가했다.",
+            "recommendation_reason": "전년 대비 예산이 얼마나 늘었는지 확인할 수 있어요.",
+        } | overrides
 
-        self.assertEqual(ai_client.embed_query(self.settings, "검색어"), "[0.5,-1.0,2.0]")
+    def search(self, scope=None):
+        return ai_client.search_records(self.settings, 7, "예산 변화", scope)
 
-    def test_rejects_invalid_embeddings(self):
-        # NaN은 표준 JSON이 아니지만 Python JSON 파서는 읽으므로 본문을 직접 쓴다.
-        for embedding in ("[]", "[NaN]", "[true]", '"0.1"', "null"):
-            with self.subTest(embedding=embedding):
-                self.post.return_value = response(200, '{"embedding": %s}' % embedding)
-                with self.assertRaises(ai_client.AIError):
-                    ai_client.embed_query(self.settings, "검색어")
+    def test_sends_query_user_and_scope_with_search_timeout(self):
+        self.post.return_value = response(200, {"results": [self.hit()]})
+
+        [hit] = self.search({"folder_id": FOLDER_ID, "directory": "재무"})
+
+        self.assertEqual(hit["document_id"], UUID(DOCUMENT_ID))
+        self.assertEqual(hit["version"], 1)
+        args, kwargs = self.post.call_args
+        self.assertEqual(args, ("https://ai.example.com/search",))
+        self.assertEqual(kwargs["json"], {
+            "query": "예산 변화", "user_id": 7, "scope": {"folder_id": FOLDER_ID, "directory": "재무"},
+        })
+        self.assertEqual(kwargs["timeout"], 30)
+        self.assertEqual(kwargs["headers"], {"Modal-Key": "test-key", "Modal-Secret": "test-secret"})
+
+    def test_omits_scope_and_accepts_empty_results(self):
+        self.post.return_value = response(200, {"results": []})
+
+        self.assertEqual(self.search(), [])
+        self.assertNotIn("scope", self.post.call_args.kwargs["json"])
+
+    def test_rejects_results_that_break_the_contract(self):
+        cases = {
+            "results missing": {},
+            "results not list": {"results": {}},
+            "too many": {"results": [self.hit()] * (ai_client.MAX_SEARCH_RESULTS + 1)},
+            "item not object": {"results": ["x"]},
+            "bad uuid": {"results": [self.hit(document_id="not-a-uuid")]},
+            "missing uuid": {"results": [self.hit(document_id=None)]},
+            "bool version": {"results": [self.hit(version=True)]},
+            "zero version": {"results": [self.hit(version=0)]},
+            "string version": {"results": [self.hit(version="1")]},
+            "blank evidence": {"results": [self.hit(evidence_text="  ")]},
+            "missing reason": {"results": [self.hit(recommendation_reason=None)]},
+        }
+        for name, body in cases.items():
+            with self.subTest(name):
+                self.post.return_value = response(200, body)
+                with self.assertRaises(ai_client.AIError) as caught:
+                    self.search()
+                self.assertEqual(caught.exception.code, "AI_INVALID_RESPONSE")
+
+    def test_keeps_status_and_safe_retry_after_on_errors(self):
+        request = httpx.Request("POST", "https://ai.example.com/search")
+        self.post.return_value = httpx.Response(429, json={}, headers={"Retry-After": "12"}, request=request)
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.search()
+        self.assertEqual((caught.exception.status_code, caught.exception.retry_after), (429, "12"))
+
+        self.post.return_value = httpx.Response(429, json={}, headers={"Retry-After": "1\r\nX: y"}, request=request)
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.search()
+        self.assertIsNone(caught.exception.retry_after)
+
+    def test_timeout_has_no_status(self):
+        self.post.side_effect = httpx.ReadTimeout("slow")
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.search()
+        self.assertIsNone(caught.exception.status_code)
 
 
 if __name__ == "__main__":
