@@ -14,6 +14,7 @@
 - [문서](#문서): `documents`, `document_versions`, `document_locations`
 - [청크·임베딩](#청크임베딩): `chunks`
 - [알림](#알림): `notifications`, `notification_items`
+- [검색](#검색): `search_history`
 - [인덱스](#인덱스)
 - [삭제 시 함께 지워지는 것](#삭제-시-함께-지워지는-것)
 - [남은 작업](#남은-작업)
@@ -40,6 +41,7 @@ erDiagram
     users ||--o{ notifications : "알림"
     document_versions ||--o{ notifications : "알림 원인 문서"
     notifications ||--o{ notification_items : "관련 문서"
+    users ||--o{ search_history : "최근 검색어"
     document_versions ||--o{ notification_items : ""
 ```
 
@@ -285,6 +287,41 @@ AI가 문서를 나눈 조각(청크)과 그 임베딩 벡터입니다. **AI 서
 
 ---
 
+## 검색
+
+### `search_history`
+
+최근 검색어입니다. 같은 계정의 모든 기기에서 같은 목록을 보여 줍니다. 2026-12-03 덤프 이후 추가한 테이블이라 기존 DB에는 아래 [생성 SQL](#search_history-생성-sql)을 한 번 실행합니다.
+
+| 컬럼 | 타입 | NULL | 기본값 | 설명 |
+| --- | --- | --- | --- | --- |
+| `search_history_id` | `uuid` | ✗ | 랜덤 | **PK**. API의 `id` |
+| `user_id` | `bigint` | ✗ | | **FK** → `users.id` (CASCADE) |
+| `query` | `text` | ✗ | | 검색어(앞뒤 공백 제거, NFC). 1~2000자 |
+| `searched_at` | `timestamptz` | ✗ | 현재 시각 | 마지막으로 검색한 시각 |
+
+- **UNIQUE** `(user_id, query)`: 같은 검색어는 한 행만 두고 `searched_at`만 최신으로 올립니다.
+- 검색어는 개인정보일 수 있어 백엔드가 저장할 때마다 사용자별 **최근 10개만** 남기고 지웁니다.
+
+#### `search_history` 생성 SQL
+
+다시 실행해도 안전합니다(`IF NOT EXISTS`).
+
+```sql
+CREATE TABLE IF NOT EXISTS search_history (
+    search_history_id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id bigint NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    query text NOT NULL CHECK (char_length(query) BETWEEN 1 AND 2000),
+    searched_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT search_history_user_query_key UNIQUE (user_id, query)
+);
+
+CREATE INDEX IF NOT EXISTS search_history_user_searched_at_idx
+    ON search_history (user_id, searched_at DESC);
+```
+
+---
+
 ## 인덱스
 
 PK와 UNIQUE 제약이 만드는 인덱스 외에 따로 만든 인덱스입니다.
@@ -298,6 +335,7 @@ PK와 UNIQUE 제약이 만드는 인덱스 외에 따로 만든 인덱스입니�
 | `folders_user_id_status_idx` | `folders` | `user_id, status` | 회원의 연결된 폴더 조회 |
 | `document_versions_status_idx` | `document_versions` | `document_id, status` | 문서의 상태별 버전 조회 |
 | `idx_chunks_user_id` | `chunks` | `user_id` | 사용자별 청크 거르기 |
+| `search_history_user_searched_at_idx` | `search_history` | `user_id, searched_at DESC` | 회원의 최근 검색어 조회 |
 | `notifications_user_created_at_idx` | `notifications` | `user_id, created_at DESC, notification_id DESC` | 알림 목록 최신순 조회 |
 | `notification_items_related_version_idx` | `notification_items` | `related_document_version_id` | 문서 버전 삭제 시 관련 알림 항목 찾기 |
 
@@ -309,7 +347,7 @@ PK와 UNIQUE 제약이 만드는 인덱스 외에 따로 만든 인덱스입니�
 
 | 지우는 것 | 함께 지워지는 것 |
 | --- | --- |
-| 회원(`users`) | 세션, 기기, 폴더(와 그 아래 전부), 청크, 알림 |
+| 회원(`users`) | 세션, 기기, 폴더(와 그 아래 전부), 청크, 알림, 검색 기록 |
 | 폴더(`folders`) | 기기별 위치, 제외 경로, 문서(와 그 아래 전부) |
 | 문서(`documents`) | 버전, 기기별 위치, 그 버전의 청크와 알림 |
 | 문서 버전(`document_versions`) | 그 버전의 청크, 그 버전이 원인인 알림, 그 버전을 가리키는 알림 항목 |

@@ -2,23 +2,31 @@
 
 문서 처리는 AI 브랜치 `Upload_API.md` 형식이다. AI가 청크를 DB에 직접 저장하고, 저장한 청크 수와
 관련 문서 알림을 같은 응답으로 돌려준다. user_id는 AI가 청크 소유자를 검증·저장하는 데 쓴다.
+
+검색은 AI `POST /search` 형식이다. AI가 검색, 근거 원문 선택, 추천 이유 작성을 한 번에 처리한다.
 """
-import math
+import re
 from dataclasses import dataclass
+from uuid import UUID
 
 import httpx
 
 from ..config import Settings
 
 
-MAX_EMBEDDING_DIM = 16000  # pgvector vector 타입의 최대 차원
 MAX_CHUNKS = 20000
+MAX_SEARCH_RESULTS = 10
+# Retry-After는 초(숫자) 또는 HTTP 날짜다. 응답 헤더에 그대로 옮기므로 안전한 문자만 받는다.
+RETRY_AFTER = re.compile(r"^[0-9A-Za-z ,:]{1,64}$")
 
 
 class AIError(Exception):
-    def __init__(self, code: str):
+    def __init__(self, code: str, status_code: int | None = None, retry_after: str | None = None):
         super().__init__(code)
         self.code = code
+        # AI가 200이 아닌 응답을 보냈을 때의 HTTP 상태. 연결 실패나 시간 초과면 None이다.
+        self.status_code = status_code
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -35,8 +43,8 @@ def processing_configured(settings: Settings) -> bool:
     return bool(settings.ai_process_url) and _auth_configured(settings)
 
 
-def embedding_configured(settings: Settings) -> bool:
-    return bool(settings.ai_embed_url) and _auth_configured(settings)
+def search_configured(settings: Settings) -> bool:
+    return bool(settings.ai_search_url) and _auth_configured(settings)
 
 
 def _error_code(data: dict) -> str | None:
@@ -47,13 +55,14 @@ def _error_code(data: dict) -> str | None:
     return None
 
 
-def _post(settings: Settings, url: str, body: dict) -> dict:
+def _post(settings: Settings, url: str, body: dict, timeout: int | None = None) -> dict:
     try:
         response = httpx.post(
-            url, json=body, timeout=settings.ai_timeout_seconds,
+            url, json=body, timeout=timeout or settings.ai_timeout_seconds,
             headers={"Modal-Key": settings.ai_modal_key, "Modal-Secret": settings.ai_modal_secret},
         )
     except httpx.HTTPError:
+        # 시간 초과도 여기에 포함된다. 업로드 실패 코드(AI_UNREACHABLE)는 API 문서에 공개된 값이라 그대로 둔다.
         raise AIError("AI_UNREACHABLE") from None
     try:
         data = response.json()
@@ -62,21 +71,14 @@ def _post(settings: Settings, url: str, body: dict) -> dict:
     if response.status_code != 200:
         # 처리 실패는 500과 함께 {"status": "failed", "error_code": ...}로 온다. Modal 인증 실패는 401이다.
         code = _error_code(data) if isinstance(data, dict) else None
-        raise AIError(code or f"AI_HTTP_{response.status_code}")
+        retry_after = response.headers.get("Retry-After", "").strip()
+        raise AIError(
+            code or f"AI_HTTP_{response.status_code}", response.status_code,
+            retry_after if RETRY_AFTER.match(retry_after) else None,
+        )
     if not isinstance(data, dict):
         raise AIError("AI_INVALID_RESPONSE")
     return data
-
-
-def to_vector(values) -> str:
-    if not isinstance(values, list) or not 0 < len(values) <= MAX_EMBEDDING_DIM:
-        raise AIError("AI_INVALID_EMBEDDING")
-    numbers = []
-    for value in values:
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            raise AIError("AI_INVALID_EMBEDDING")
-        numbers.append(repr(float(value)))
-    return "[" + ",".join(numbers) + "]"
 
 
 def process_document(settings: Settings, user_id: int, document_version_id: str, file_url: str) -> ProcessResult:
@@ -96,7 +98,32 @@ def process_document(settings: Settings, user_id: int, document_version_id: str,
     return ProcessResult(count, notification if isinstance(notification, dict) else None)
 
 
-def embed_query(settings: Settings, text: str) -> str:
-    # TODO: 검색어 임베딩 요청 형식은 미정이다. 현재 가정: {"text"} → {"embedding": [...]}
-    data = _post(settings, settings.ai_embed_url, {"text": text})
-    return to_vector(data.get("embedding"))
+def _search_hit(item) -> dict:
+    if not isinstance(item, dict):
+        raise AIError("AI_INVALID_RESPONSE")
+    try:
+        document_id = UUID(item.get("document_id"))
+    except (TypeError, ValueError, AttributeError):
+        raise AIError("AI_INVALID_RESPONSE") from None
+    version = item.get("version")
+    if isinstance(version, bool) or not isinstance(version, int) or version < 1:
+        raise AIError("AI_INVALID_RESPONSE")
+    texts = {}
+    for name in ("evidence_text", "recommendation_reason"):
+        value = item.get(name)
+        if not isinstance(value, str) or not value.strip():
+            raise AIError("AI_INVALID_RESPONSE")
+        texts[name] = value.strip()
+    return {"document_id": document_id, "version": version, **texts}
+
+
+def search_records(settings: Settings, user_id: int, query: str, scope: dict | None) -> list[dict]:
+    """AI 검색 결과를 관련도순으로 돌려준다. 형식이 하나라도 어긋나면 일부만 쓰지 않고 전체를 오류로 본다."""
+    body = {"query": query, "user_id": user_id}
+    if scope is not None:
+        body["scope"] = scope
+    data = _post(settings, settings.ai_search_url, body, settings.ai_search_timeout_seconds)
+    results = data.get("results")
+    if not isinstance(results, list) or len(results) > MAX_SEARCH_RESULTS:
+        raise AIError("AI_INVALID_RESPONSE")
+    return [_search_hit(item) for item in results]
