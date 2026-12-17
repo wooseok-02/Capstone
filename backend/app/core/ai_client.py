@@ -6,6 +6,7 @@
 검색은 AI `POST /search` 형식이다. AI가 검색, 근거 원문 선택, 추천 이유 작성을 한 번에 처리한다.
 """
 import re
+import time
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -16,6 +17,8 @@ from ..config import Settings
 
 MAX_CHUNKS = 20000
 MAX_SEARCH_RESULTS = 10
+# Modal은 150초 안에 끝나지 않으면 303으로 결과 주소를 준다. 그 주소도 최대 150초씩 기다리므로 횟수는 넉넉히 둔다.
+MAX_REDIRECTS = 20
 # Retry-After는 초(숫자) 또는 HTTP 날짜다. 응답 헤더에 그대로 옮기므로 안전한 문자만 받는다.
 RETRY_AFTER = re.compile(r"^[0-9A-Za-z ,:]{1,64}$")
 
@@ -55,15 +58,53 @@ def _error_code(data: dict) -> str | None:
     return None
 
 
+def _same_origin(a: httpx.URL, b: httpx.URL) -> bool:
+    return (a.scheme, a.host, a.port) == (b.scheme, b.host, b.port)
+
+
+def _send(settings: Settings, url: str, body: dict, deadline: float) -> httpx.Response:
+    """요청을 보내고, Modal의 303(처리 중, 결과 주소 안내)은 전체 제한 시간 안에서 따라간다.
+
+    제한 시간은 요청 한 번이 아니라 문서 하나(검색 하나) 전체에 적용된다.
+    Modal 토큰은 원래 AI 주소와 같은 호스트로 가는 요청에만 붙인다.
+    """
+    headers = {"Modal-Key": settings.ai_modal_key, "Modal-Secret": settings.ai_modal_secret}
+    origin = httpx.URL(url)
+    target = origin
+    for hop in range(MAX_REDIRECTS + 1):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AIError("AI_TIMEOUT")
+        try:
+            if hop == 0:
+                response = httpx.post(url, json=body, timeout=remaining, headers=headers)
+            else:
+                response = httpx.get(target, timeout=remaining, headers=headers)
+        except httpx.TimeoutException:
+            if deadline - time.monotonic() <= 0:
+                raise AIError("AI_TIMEOUT") from None
+            raise AIError("AI_UNREACHABLE") from None
+        except httpx.HTTPError:
+            # 업로드 실패 코드(AI_UNREACHABLE)는 API 문서에 공개된 값이라 그대로 둔다.
+            raise AIError("AI_UNREACHABLE") from None
+        if response.status_code != 303:
+            return response
+        location = response.headers.get("Location")
+        if not location:
+            raise AIError("AI_INVALID_RESPONSE")
+        try:
+            target = origin.join(location) if hop == 0 else target.join(location)
+        except httpx.InvalidURL:
+            raise AIError("AI_INVALID_RESPONSE") from None
+        if not _same_origin(origin, target):
+            # 다른 호스트로 토큰을 보내지 않는다.
+            raise AIError("AI_INVALID_REDIRECT")
+    raise AIError("AI_TIMEOUT")
+
+
 def _post(settings: Settings, url: str, body: dict, timeout: int | None = None) -> dict:
-    try:
-        response = httpx.post(
-            url, json=body, timeout=timeout or settings.ai_timeout_seconds,
-            headers={"Modal-Key": settings.ai_modal_key, "Modal-Secret": settings.ai_modal_secret},
-        )
-    except httpx.HTTPError:
-        # 시간 초과도 여기에 포함된다. 업로드 실패 코드(AI_UNREACHABLE)는 API 문서에 공개된 값이라 그대로 둔다.
-        raise AIError("AI_UNREACHABLE") from None
+    deadline = time.monotonic() + (timeout or settings.ai_timeout_seconds)
+    response = _send(settings, url, body, deadline)
     try:
         data = response.json()
     except ValueError:

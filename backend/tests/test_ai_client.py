@@ -147,7 +147,7 @@ class SearchRecordsTest(unittest.TestCase):
         self.assertEqual(kwargs["json"], {
             "query": "예산 변화", "user_id": 7, "scope": {"folder_id": FOLDER_ID, "directory": "재무"},
         })
-        self.assertEqual(kwargs["timeout"], 30)
+        self.assertAlmostEqual(kwargs["timeout"], 30, delta=1)
         self.assertEqual(kwargs["headers"], {"Modal-Key": "test-key", "Modal-Secret": "test-secret"})
 
     def test_omits_scope_and_accepts_empty_results(self):
@@ -194,6 +194,85 @@ class SearchRecordsTest(unittest.TestCase):
         with self.assertRaises(ai_client.AIError) as caught:
             self.search()
         self.assertIsNone(caught.exception.status_code)
+
+
+
+SUCCESS = {"status": "success", "document_version_id": VERSION_ID, "chunk_count": 2, "notification": None}
+
+
+def redirect(location, url="https://ai.example.com/upload"):
+    return httpx.Response(303, headers={"Location": location}, request=httpx.Request("POST", url))
+
+
+class ModalRedirectTest(unittest.TestCase):
+    """Modal은 150초가 넘으면 303으로 결과 주소를 준다. 백엔드는 전체 제한 시간 안에서 따라간다."""
+
+    def setUp(self):
+        self.settings = Settings(
+            database_url="", jwt_secret="ai-client-test-secret-with-more-than-32-bytes",
+            ai_process_url="https://ai.example.com/upload",
+            ai_modal_key="test-key", ai_modal_secret="test-secret", ai_timeout_seconds=300,
+        )
+        self.post = self.enterContext(patch("backend.app.core.ai_client.httpx.post"))
+        self.get = self.enterContext(patch("backend.app.core.ai_client.httpx.get"))
+
+    def process(self):
+        return ai_client.process_document(self.settings, 12, VERSION_ID, "https://r2.example.com/file?sig=1")
+
+    def test_follows_303_until_result_with_modal_auth(self):
+        self.post.return_value = redirect("/upload?__modal_function_call_id=fc-1")
+        self.get.side_effect = [
+            redirect("https://ai.example.com/upload?__modal_function_call_id=fc-1"),
+            response(200, SUCCESS),
+        ]
+
+        self.assertEqual(self.process(), ai_client.ProcessResult(2, None))
+        self.assertEqual(self.get.call_count, 2)
+        for call in self.get.call_args_list:
+            self.assertEqual(str(call.args[0]), "https://ai.example.com/upload?__modal_function_call_id=fc-1")
+            self.assertEqual(call.kwargs["headers"], {"Modal-Key": "test-key", "Modal-Secret": "test-secret"})
+
+    def test_does_not_send_token_to_other_host(self):
+        self.post.return_value = redirect("https://evil.example.com/steal")
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.process()
+        self.assertEqual(caught.exception.code, "AI_INVALID_REDIRECT")
+        self.get.assert_not_called()
+
+    def test_rejects_redirect_without_location(self):
+        self.post.return_value = httpx.Response(303, request=httpx.Request("POST", "https://ai.example.com/upload"))
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.process()
+        self.assertEqual(caught.exception.code, "AI_INVALID_RESPONSE")
+
+    def test_total_deadline_applies_across_redirects(self):
+        clock = iter([0, 0, 200, 301])  # 시작, 첫 요청, 두 번째 요청, 세 번째 요청 직전
+        self.enterContext(patch("backend.app.core.ai_client.time.monotonic", side_effect=lambda: next(clock)))
+        self.post.return_value = redirect("/upload?__modal_function_call_id=fc-1")
+        self.get.return_value = redirect("/upload?__modal_function_call_id=fc-1")
+
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.process()
+        self.assertEqual(caught.exception.code, "AI_TIMEOUT")
+        self.assertIsNone(caught.exception.status_code)
+        self.assertEqual(self.get.call_count, 1)
+        self.assertAlmostEqual(self.get.call_args.kwargs["timeout"], 100)
+
+    def test_timeout_after_deadline_is_ai_timeout(self):
+        clock = iter([0, 0, 301])
+        self.enterContext(patch("backend.app.core.ai_client.time.monotonic", side_effect=lambda: next(clock)))
+        self.post.side_effect = httpx.ReadTimeout("slow")
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.process()
+        self.assertEqual(caught.exception.code, "AI_TIMEOUT")
+
+    def test_stops_after_too_many_redirects(self):
+        self.post.return_value = redirect("/upload?__modal_function_call_id=fc-1")
+        self.get.return_value = redirect("/upload?__modal_function_call_id=fc-1")
+        with self.assertRaises(ai_client.AIError) as caught:
+            self.process()
+        self.assertEqual(caught.exception.code, "AI_TIMEOUT")
+        self.assertEqual(self.get.call_count, ai_client.MAX_REDIRECTS)
 
 
 if __name__ == "__main__":
