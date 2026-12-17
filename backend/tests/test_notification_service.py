@@ -1,5 +1,6 @@
 import os
 import unittest
+from unittest.mock import Mock
 from uuid import uuid4
 
 import psycopg
@@ -8,7 +9,7 @@ from psycopg.rows import dict_row
 from pydantic import ValidationError
 
 from backend.app.models.notification import NotificationCreate, RelatedDocumentResult
-from backend.app.services.notification_service import create_notification, delete_notification
+from backend.app.services.notification_service import create_notification, delete_notification, get_notification
 
 
 def mock_ai_result(related_version):
@@ -57,10 +58,16 @@ class NotificationDatabaseFixture(unittest.TestCase):
             VALUES (%s, %s, %s, 100, %s, 'text/markdown', 'ready') RETURNING document_version_id
             """, (document_id, version_no, f"test/{document_id}", "a" * 64)).fetchone()["document_version_id"]
 
-    def _create_device(self, user_id):
+    def _create_device(self, user_id, name="테스트 PC"):
         return self.db.execute("""
-            INSERT INTO devices (user_id, device_name) VALUES (%s, '테스트 PC') RETURNING device_id
-            """, (user_id,)).fetchone()["device_id"]
+            INSERT INTO devices (user_id, device_name) VALUES (%s, %s) RETURNING device_id
+            """, (user_id, name)).fetchone()["device_id"]
+
+    def _add_location(self, version_id, device_id, path, version=None):
+        self.db.execute("""
+            INSERT INTO document_locations (document_id, device_id, local_path, version_no)
+            SELECT document_id, %s, %s, %s FROM document_versions WHERE document_version_id = %s
+            """, (device_id, path, version, version_id))
 
     def _sample_result(self, **overrides):
         body = {
@@ -79,6 +86,28 @@ class NotificationDatabaseFixture(unittest.TestCase):
 
 
 class NotificationServiceTest(NotificationDatabaseFixture):
+    def test_detail_queries_locations_once_for_one_or_many_related_documents(self):
+        device = self._create_device(self.user_id)
+        for count in (1, 5):
+            with self.subTest(count=count):
+                source = self._create_version(self.folder_id, f"기준-{count}.md")
+                items = []
+                for index in range(count):
+                    name = f"자료-{count}-{index}.md"
+                    version = self._create_version(self.folder_id, name)
+                    self._add_location(version, device, f"D:/{name}", 1)
+                    items.extend(mock_ai_result(version)["related_documents"])
+                body = self._sample_result(source_document_version_id=source, related_documents=items)
+                notification_id = create_notification(self.db, self.user_id, body)
+                db = Mock(wraps=self.db)
+                detail = get_notification(db, self.user_id, notification_id)
+                self.assertEqual(db.execute.call_count, 2)
+                self.assertEqual(detail["source_document"]["locations"], [])
+                self.assertEqual(len(detail["related_documents"]), count)
+                for doc in detail["related_documents"]:
+                    [location] = doc["locations"]
+                    self.assertEqual(location["local_path"], f'D:/{doc["file_name"]}')
+
     def test_delete_cascades_only_to_target_items_and_preserves_document_data(self):
         device_id = self._create_device(self.user_id)
         other_version = self._create_version(self.folder_id, "다른 기록.md")

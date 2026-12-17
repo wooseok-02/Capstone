@@ -8,6 +8,7 @@ from backend.app.config import Settings, get_settings
 from backend.app.core.security import ACCESS_AUDIENCE, encode_token
 from backend.app.main import app
 from backend.app.models.notification import RelatedDocumentResult
+from backend.app.services.folder_service import disconnect_folder
 from backend.app.services.notification_service import create_notification
 from test_notification_service import NotificationDatabaseFixture
 
@@ -42,6 +43,11 @@ class NotificationApiTest(NotificationDatabaseFixture):
     def _save(self, **overrides):
         return create_notification(self.db, self.user_id, self._sample_result(**overrides))
 
+    def _detail(self, notification_id):
+        response = self.client.get(f"{NOTIFICATIONS}/{notification_id}", headers=self.headers)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
     def _list(self, **params):
         response = self.client.get(NOTIFICATIONS, headers=self.headers, params=params)
         self.assertEqual(response.status_code, 200, response.text)
@@ -74,6 +80,7 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual(item["related_document_count"], 1)
         self.assertFalse(item["is_read"])
         self.assertIsNone(item["source_device_id"])
+        self.assertNotIn("locations", item)
 
     def test_list_and_detail_return_saved_llm_text_after_source_document_rename(self):
         notification_id = self._save()
@@ -130,14 +137,16 @@ class NotificationApiTest(NotificationDatabaseFixture):
             "notification_id", "title", "bubble_message", "source_device_id", "created_at", "is_read",
             "source_document", "related_documents",
         })
-        self.assertEqual(set(data["source_document"]), {"document_id", "file_name", "version"})
+        self.assertEqual(set(data["source_document"]), {"document_id", "file_name", "version", "locations"})
+        self.assertEqual(data["source_document"]["locations"], [])
         self.assertEqual(data["source_document"]["file_name"], "운영체제 정리.md")
         self.assertEqual(data["source_document"]["version"], 1)
         [related] = data["related_documents"]
         self.assertEqual(set(related), {
             "document_id", "file_name", "version", "connection_reason", "source_excerpt", "related_excerpt",
-            "relationship_type",
+            "relationship_type", "locations",
         })
+        self.assertEqual(related["locations"], [])
         related_document_id = self.db.execute(
             "SELECT document_id FROM document_versions WHERE document_version_id = %s", (related_version,),
         ).fetchone()["document_id"]
@@ -150,6 +159,86 @@ class NotificationApiTest(NotificationDatabaseFixture):
         self.assertEqual(related["related_excerpt"], "관련 문서의 문장")
         self.assertFalse(data["is_read"])
         self.assertFalse(self._notifications()[0]["is_read"])
+
+    def test_detail_maps_multiple_locations_in_device_name_and_id_order(self):
+        laptop = self._create_device(self.user_id, "Laptop")
+        desktops = sorted(self._create_device(self.user_id, "PC") for _ in range(2))
+        notification_id = self._save(source_device_id=laptop)
+        for device in reversed(desktops):
+            self._add_location(self.related_version, device, "D:/related.md", 1)
+        self._add_location(self.related_version, laptop, "C:/related.md")
+        self._add_location(self.source_version, laptop, "C:/source.md", 2)
+        self._add_location(self.source_version, desktops[0], "D:/source.md", 1)
+
+        detail = self._detail(notification_id)
+        self.assertEqual(detail["source_device_id"], str(laptop))
+        source = detail["source_document"]
+        self.assertEqual(source["version"], 1)
+        self.assertEqual(source["locations"], [
+            {"device_id": str(laptop), "device_name": "Laptop", "local_path": "C:/source.md", "version": 2},
+            {"device_id": str(desktops[0]), "device_name": "PC", "local_path": "D:/source.md", "version": 1},
+        ])
+        [related] = detail["related_documents"]
+        self.assertEqual(related["locations"], [
+            {"device_id": str(laptop), "device_name": "Laptop", "local_path": "C:/related.md", "version": None},
+            *[{"device_id": str(device), "device_name": "PC", "local_path": "D:/related.md", "version": 1}
+              for device in desktops],
+        ])
+        self.assertFalse(self._notifications()[0]["is_read"])
+
+    def test_detail_reflects_location_changes_and_folder_disconnect(self):
+        notification_id = self._save()
+        device = self._create_device(self.user_id)
+        self.assertEqual(self._detail(notification_id)["source_document"]["locations"], [])
+        self._add_location(self.source_version, device, "C:/source.md", 1)
+        self._add_location(self.related_version, device, "C:/related.md", 1)
+        self.assertEqual(len(self._detail(notification_id)["source_document"]["locations"]), 1)
+        self.db.execute("UPDATE devices SET device_name = '새 이름' WHERE device_id = %s", (device,))
+        [related] = self._detail(notification_id)["related_documents"]
+        self.assertEqual(related["locations"][0]["device_name"], "새 이름")
+
+        disconnect_folder(self.db, self.user_id, self.folder_id)
+        detail = self._detail(notification_id)
+        self.assertEqual(detail["source_document"]["locations"], [])
+        self.assertEqual(detail["related_documents"][0]["locations"], [])
+
+    def test_detail_excludes_foreign_device_locations(self):
+        own = self._create_device(self.user_id)
+        foreign = self._create_device(self._create_user(), "비공개 PC")
+        notification_id = self._save()
+        self.db.execute("UPDATE notifications SET source_device_id = %s WHERE notification_id = %s",
+                        (foreign, notification_id))
+        self._add_location(self.source_version, own, "C:/mine.md", 1)
+        self._add_location(self.source_version, foreign, "D:/private.md", 1)
+        self._add_location(self.related_version, foreign, "D:/secret.md", 1)
+        detail = self._detail(notification_id)
+        self.assertIsNone(detail["source_device_id"])
+        [location] = detail["source_document"]["locations"]
+        self.assertEqual(location["device_id"], str(own))
+        self.assertEqual(detail["related_documents"][0]["locations"], [])
+        self.assertNotIn("비공개 PC", str(detail))
+        self.assertNotIn("D:/", str(detail))
+
+    def test_detail_rejects_foreign_source_or_one_foreign_related_document(self):
+        foreign_folder = self._create_folder(self._create_user())
+        foreign = self._create_version(foreign_folder, "비공개.md")
+        self._add_location(foreign, self._create_device(self.user_id), "C:/private.md", 1)
+        notification_id = self._save()
+        path = f"{NOTIFICATIONS}/{notification_id}"
+        self.db.execute("""
+            INSERT INTO notification_items (notification_id, related_document_version_id, connection_reason)
+            VALUES (%s, %s, '비공개 이유')
+            """, (notification_id, foreign))
+        response = self.client.get(path, headers=self.headers)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "알림을 찾을 수 없습니다."})
+
+        self.db.execute("DELETE FROM notification_items WHERE related_document_version_id = %s", (foreign,))
+        self.db.execute("UPDATE notifications SET source_document_version_id = %s WHERE notification_id = %s",
+                        (foreign, notification_id))
+        response = self.client.get(path, headers=self.headers)
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"detail": "알림을 찾을 수 없습니다."})
 
     def test_detail_returns_all_three_relationship_types_per_document(self):
         item = self._sample_result().related_documents[0].model_dump(mode="json")
@@ -173,6 +262,7 @@ class NotificationApiTest(NotificationDatabaseFixture):
         path = f"{NOTIFICATIONS}/{notification_id}"
         other_headers = self._auth_headers(self._create_user())
         self.assertEqual(self.client.get(NOTIFICATIONS).status_code, 401)
+        self.assertEqual(self.client.get(path).status_code, 401)
         self.assertEqual(self.client.get(path, headers=other_headers).status_code, 404)
         self.assertEqual(self.client.patch(f"{path}/read", headers=other_headers).status_code, 404)
         self.assertFalse(self._notifications()[0]["is_read"])

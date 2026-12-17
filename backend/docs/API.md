@@ -848,13 +848,35 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
   "source_document": {
     "document_id": "5d2e8c1a-2b7f-4f3a-9c61-1e0d3a4b5c6d",
     "file_name": "프로세스.md",
-    "version": 1
+    "version": 1,
+    "locations": [
+      {
+        "device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+        "device_name": "내 노트북",
+        "local_path": "C:/Documents/프로세스.md",
+        "version": 2
+      }
+    ]
   },
   "related_documents": [
     {
       "document_id": "8e7d6c5b-4a39-4281-9706-5f4e3d2c1b0a",
       "file_name": "운영체제 과제.md",
       "version": 3,
+      "locations": [
+        {
+          "device_id": "3f0c6f0e-7f43-4a56-9f55-0a4f3f1f8a11",
+          "device_name": "내 노트북",
+          "local_path": "C:/Documents/운영체제 과제.md",
+          "version": 3
+        },
+        {
+          "device_id": "b217ec7d-188e-4688-8440-0d8f541147ee",
+          "device_name": "집 데스크톱",
+          "local_path": "D:/과제/운영체제 과제.md",
+          "version": null
+        }
+      ],
       "relationship_type": "similar",
       "connection_reason": "두 문서 모두 라운드 로빈 스케줄링을 설명해요.",
       "source_excerpt": "프로세스마다 일정한 실행 시간을 배정한다.",
@@ -866,6 +888,11 @@ Electron이 `GET {download_url}`로 받아 저장하고 해시를 확인한 뒤 
 
 - 다운로드 URL을 발급할 때는 경로에 `document_id`, 요청 본문에 `version`을 지정합니다. 기기별 문서 경로를 조회할 때는 `document_id`와 현재 PC의 `device_id`를 사용합니다.
 - `version`은 알림을 만들 때 연결한 버전이며 최신 버전이 아닐 수 있습니다.
+- 기준 문서와 각 관련 문서의 `locations`는 내 계정에 현재 등록된 기기별 위치입니다. 기기 이름(`device_name`) 오름차순, 이름이 같으면 기기 ID(`device_id`) 오름차순입니다. 폴더 연결 해제 등으로 위치가 없으면 `[]`를 반환합니다.
+- `device_name`은 현재 이름이고 `local_path`는 마지막으로 기록한 로컬 절대 경로입니다. 알림 발생 당시의 위치나 실제 파일 존재를 보장하지 않습니다.
+- `source_device_id`는 문서 변경을 보고한 기기의 ID입니다. 상세 조회 시 발생 기기 정보가 없거나 기기가 삭제되었거나 다른 회원 소유인 경우 `null`을 반환합니다.
+- `locations[].version`은 해당 기기에 기록된 버전입니다. 문서의 `version`과 달라도 표시하며 모르면 `null`입니다. 예시의 기준 문서는 노트북에 2번 버전이 기록돼 있어도 다운로드할 때는 1번 버전을 요청합니다. 로컬 파일을 열 때는 앱이 현재 기기의 파일 존재 여부와 버전, 해시를 확인합니다.
+- 인증이 없거나 유효하지 않으면 `401`입니다. 기준 문서나 관련 문서 중 하나라도 다른 회원 소유이면 상세 전체가 `404`입니다. 내 문서에 잘못 연결된 다른 회원의 기기 위치는 제외합니다.
 - `source_excerpt`는 기준 문서, `related_excerpt`는 해당 관련 문서에서 가져온 근거 구절입니다.
 - `relationship_type`은 관련 문서마다 반환합니다. 알림 목록과 읽음 처리의 응답 형식은 동일합니다.
 - `related_documents`의 순서는 유사도 순이 아닙니다.

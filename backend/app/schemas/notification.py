@@ -28,10 +28,18 @@ class NotificationListResponse(BaseModel):
     unread_count: int = Field(description="회원의 읽지 않은 알림 수입니다. 페이지 적용 전입니다.")
 
 
+class NotificationDocumentLocation(BaseModel):
+    device_id: UUID = Field(description="문서 위치가 등록된 기기 ID입니다.")
+    device_name: str = Field(description="현재 등록된 기기 이름입니다.")
+    local_path: str = Field(description="마지막으로 기록된 로컬 경로입니다. 파일 존재 여부는 앱에서 확인합니다.")
+    version: int | None = Field(description="기기에 기록된 버전입니다. 알림 버전과 다를 수 있고 모르면 null입니다.")
+
+
 class NotificationDocument(BaseModel):
     document_id: UUID = Field(description="기기별 위치 조회와 다운로드 URL 요청에 사용할 문서 ID입니다.")
     file_name: str = Field(description="문서의 파일 이름입니다.")
     version: int = Field(description="다운로드 요청 본문에 지정할 문서 버전 번호입니다.")
+    locations: list[NotificationDocumentLocation] = Field(description="기기별 문서 위치입니다. 없으면 빈 배열입니다.")
 
 
 class NotificationRelatedDocument(NotificationDocument):
