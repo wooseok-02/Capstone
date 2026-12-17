@@ -590,6 +590,8 @@ R2 업로드·다운로드 URL은 응답으로만 주고 DB나 로그에 남기�
 | `AI_PROCESSING_FAILED` | AI가 `status: "failed"`만 보냄. 현재 AI 서버의 실패는 모두 이 값 (예: `.hwp` 미지원) |
 | `EXTRACTION_FAILED`, `DOWNLOAD_FAILED`, `EMBEDDING_API_ERROR`, `EMPTY_TEXT` | AI가 `error_code`를 보낸 경우 그대로 저장 (노션 설계의 후보 값) |
 | `AI_UNREACHABLE`, `AI_HTTP_<상태>` | AI 서버에 연결하지 못함, AI 서버가 200이 아닌 응답 |
+| `AI_TIMEOUT` | 문서 하나 처리가 `AI_TIMEOUT_SECONDS`(기본 300초) 안에 끝나지 않음. Modal이 150초마다 보내는 303(결과 주소)은 이 시간 안에서 따라감 |
+| `AI_INVALID_REDIRECT` | AI가 다른 호스트로 리다이렉트함. Modal 토큰 유출 방지를 위해 따라가지 않음 |
 | `AI_INVALID_RESPONSE`, `AI_INVALID_CHUNKS`, `AI_VERSION_MISMATCH` | AI 응답 형식 검증 실패 |
 | `STORE_FAILED`, `PROCESSING_ERROR` | 백엔드에서 청크 저장 또는 처리 중 오류 |
 
@@ -949,7 +951,9 @@ AI는 원본을 받아 청킹·임베딩한 뒤 **청크를 DB에 직접 저장*
 | AI가 보낸 코드 (예: `DB_SAVE_FAILED`) | AI의 문서 처리·청크 저장 실패 |
 | `AI_PROCESSING_FAILED` | `status`가 `success`가 아니고 코드가 없음 |
 | `AI_HTTP_{상태 코드}` | 200이 아니고 응답에서 코드를 읽을 수 없음 |
-| `AI_UNREACHABLE` | AI 서버 연결 실패·시간 초과(`AI_TIMEOUT_SECONDS`, 기본 300초) |
+| `AI_UNREACHABLE` | AI 서버 연결 실패 |
+| `AI_TIMEOUT` | 전체 제한 시간 초과(업로드 `AI_TIMEOUT_SECONDS` 기본 300초, 검색 `AI_SEARCH_TIMEOUT_SECONDS`). 150초가 넘는 처리는 Modal이 303으로 결과 주소를 주며, 백엔드가 같은 호스트일 때만 따라감 |
+| `AI_INVALID_REDIRECT` | 다른 호스트로의 리다이렉트 (따라가지 않음) |
 | `AI_VERSION_MISMATCH`, `AI_INVALID_RESPONSE` | 응답의 버전 ID·`chunk_count` 형식 오류 |
 | `CHUNK_COUNT_MISMATCH` | AI가 알려 준 청크 수와 DB에 저장된 수가 다름 |
 
