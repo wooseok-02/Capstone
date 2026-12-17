@@ -22,8 +22,10 @@ from service.candidate_selection import select_candidate
 from service.notification import build_notification
 from service.relation_analysis import analyze_relation
 from schema.relation import RelationshipType
+from api.search import router as search_router
 
 app = FastAPI()
+app.include_router(search_router)
 logger = logging.getLogger(__name__)
 
 
