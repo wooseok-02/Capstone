@@ -51,6 +51,10 @@ def receive_folder_file(
             stage = "load"
             documents = load_file(file, file_name)
 
+        # NUL 문자 제거
+        for document in documents:
+            document.page_content = document.page_content.replace("\x00", "")
+
         stage = "chunk"
         chunks = chunk_documents(documents, chunk_size=100, chunk_overlap=50)
         if not chunks:
